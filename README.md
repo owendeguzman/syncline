@@ -63,7 +63,7 @@ flowchart LR
 | Concern | What Syncline does | Where |
 | --- | --- | --- |
 | **Real source** | One GitHub search request covers all 12 repos. It runs every 60 s, and only while someone has had the dashboard open in the last 3 minutes, so an idle demo makes no API calls. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts), [`worker/lib/github.ts`](worker/lib/github.ts) |
-| **Routing rules** | Issues → triage tasks, urgent if labelled bug, regression, crash or security. Ready PRs → review tasks. Drafts and bot PRs are skipped, with the reason stored. | [`worker/lib/mapping.ts`](worker/lib/mapping.ts) |
+| **Routing rules** | Issues → triage tasks, urgent if labelled bug, regression, crash or security. Ready PRs → review tasks. Drafts and bot PRs are skipped, with the reason stored. | [`worker/lib/rules.ts`](worker/lib/rules.ts) |
 | **Authenticity** | The webhook endpoint takes real GitHub deliveries, signed with `X-Hub-Signature-256` (HMAC-SHA256 of the raw body). The comparison runs in constant time, and the tests check against GitHub's own published example. | [`worker/lib/signature.ts`](worker/lib/signature.ts) |
 | **Untrusted input** | Payloads are parsed field by field, strings are length-capped, and only `https://github.com/` links are kept. | [`worker/lib/github.ts`](worker/lib/github.ts) |
 | **Duplicates** | Polled items and webhooks map to the same id (`gh_<GitHub id>`). Whichever arrives first wins, and overlapping poll windows are absorbed. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts) |

@@ -85,6 +85,11 @@ export class Settings {
     if (result.rateLimitRemaining !== null) this.set("rate_remaining", result.rateLimitRemaining);
   }
 
+  /** Put back the demo controls a visitor may have changed: the failure rate and the routing rules. */
+  restoreDemoDefaults(): void {
+    this.sql.exec("DELETE FROM meta WHERE key IN ('failure_rate', 'rules')");
+  }
+
   /** Clear everything except the things a person chose (failure rate and rules). */
   resetKeepingChoices(): void {
     const keep = this.sql.exec("SELECT key, value FROM meta WHERE key IN ('failure_rate', 'rules')").toArray();

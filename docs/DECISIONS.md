@@ -92,3 +92,4 @@ The decisions behind Syncline, what I considered instead, and what each one cost
 - **Latency is simulated** for the same reason, and the code says so where it happens.
 - **Storage is capped** at 200 events and 10 incidents, because the demo is public.
 - **Polling only runs while someone has the dashboard open**, so an idle demo makes no GitHub calls.
+- **The demo controls reset themselves between visits.** There's no login, so anyone can turn the failure rate to 100% or publish a rule that skips everything. After 3 minutes without viewers, the next visit restores the defaults, so nobody lands on a demo someone else broke.

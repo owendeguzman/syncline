@@ -261,11 +261,20 @@ export class SyncHub extends DurableObject<Env> {
     return now - this.settings.lastViewedAt < VIEWER_WINDOW_MS;
   }
 
-  /** Remember that someone is looking. If polling had gone quiet because nobody was, restart it now. */
+  /**
+   * Remember that someone is looking. If nobody was (for 3 minutes or more), this is a new visit:
+   * restart polling, and put the demo controls back to their defaults.
+   *
+   * Why restore defaults: the public demo has no login, so anyone can set the failure rate to 100% or
+   * publish a rule that skips everything. Without this, the next visitor (say, a recruiter) would find
+   * a demo that looks broken. People actively playing keep their changes; a new visit starts clean.
+   */
   private async noteViewer(now: number): Promise<void> {
     const wasWatched = this.hasViewer(now);
     this.settings.lastViewedAt = now;
     if (wasWatched) return;
+
+    if (!this.incidents.open()) this.settings.restoreDemoDefaults();
     if ((this.settings.nextPollAt ?? 0) < now) this.settings.nextPollAt = now;
     await this.scheduleAlarm();
   }

@@ -2,7 +2,7 @@
 
 Real, live GitHub activity turned into tasks. Syncline watches 12 popular open-source repos for new issues and pull requests and routes them into a task tool. The task tool fails on purpose, so you can watch the retries, de-duplication and dead-lettering happen.
 
-**Live demo:** _add your workers.dev URL here after deploying_
+**Live demo:** https://syncline.owen-j-de-guzman.workers.dev
 
 I built this because most of my day-to-day work is integrations (HubSpot, Business Central, ClickUp, Teams), and the hard part of an integration is almost never the happy path. It's what happens when the other system is slow, rate-limited, down, or sends the same thing twice. This project makes that visible, using real data.
 

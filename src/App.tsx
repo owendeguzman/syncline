@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HubSnapshot } from "../worker/lib/types";
 import { About } from "./About";
 import { api, type SimulateKind } from "./api";
-import { Controls, EventTable, HealthPill, Icon, Stats, StatusFilter, type Message } from "./components";
+import { Controls, EventTable, HealthPill, Icon, Kpis, StatusFilter, type Message } from "./components";
+import { PipelineMap } from "./PipelineMap";
 import { EventDetail } from "./EventDetail";
 import type { EventStatus } from "../worker/lib/types";
 
@@ -137,7 +138,8 @@ export function App() {
                 <p className="lede">Real new issues and pull requests from popular open-source repos become tasks in a flaky task tool. Break it on purpose and watch it recover.</p>
               </div>
             </header>
-            <Stats snapshot={snapshot} />
+            <Kpis snapshot={snapshot} onReview={() => { setFilter("dead"); window.location.hash = "#/events"; }} />
+            <PipelineMap snapshot={snapshot} now={now} onSelect={toggle} />
             <div className="workspace">
               <Controls
                 busy={busy}

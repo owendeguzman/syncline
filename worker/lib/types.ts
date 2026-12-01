@@ -63,10 +63,17 @@ export interface HubStats {
   dead: number;
   skipped: number;
   duplicatesBlocked: number;
-  /** Share of delivery attempts in the last 15 minutes that succeeded, 0–1. Null when there were none. */
-  attemptSuccessRate: number | null;
-  /** Median time from event received to task created, for delivered events. */
-  medianDeliveryMs: number | null;
+  /** Forged or unsigned webhooks turned away at the door. */
+  rejected: number;
+  /** Tasks created per minute over the last 60 minutes, oldest first. */
+  tasksPerMinute: number[];
+  tasksLastHour: number;
+  /** Share of delivery attempts that succeeded in the last 15 minutes, and in the 15 before that. Null = no attempts. */
+  successRate: number | null;
+  successRatePrevious: number | null;
+  /** Time from event received to task created, last hour: typical (p50) and worst 5% (p95). */
+  p50DeliveryMs: number | null;
+  p95DeliveryMs: number | null;
 }
 
 export type Health = "healthy" | "degraded" | "failing";

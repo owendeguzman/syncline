@@ -6,6 +6,7 @@ const CONCERNS: Array<[string, string]> = [
   ["Exactly one task", "The event id is sent to the task tool as an idempotency key. If a create succeeded but the response was lost, the retry gets the original task back."],
   ["Retries", "Exponential backoff with full jitter: up to 2 s, 4 s, 8 s and so on, capped at 30 s. Only 408, 429, 5xx and timeouts are retried, because a 400 won't fix itself."],
   ["Dead letters", "After 5 failed attempts the event is parked and shown in red. A person can retry it, and its history is kept."],
+  ["Pipeline map", "Every dot on the dashboard's map is a real event. Each refresh is compared with the last one, and what happened to each event is replayed along the edges: rejected, caught as a duplicate, skipped, retried or delivered."],
   ["Rate limits", "GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until the reset time GitHub gives instead of hammering the API."],
 ];
 

@@ -16,6 +16,16 @@ I built this because most of my day-to-day work is integrations (HubSpot, Busine
 6. Click **Forged signature**. The webhook is rejected with a 401 before anything is stored.
 7. Click any row to see the original GitHub data, the task it became and every delivery attempt.
 
+### The pipeline map
+
+The dashboard draws the pipeline (GitHub → Verify → Dedupe → Route → Deliver → Task tool) and every dot on it is a real event. Each time the dashboard refreshes, it compares the new state with the previous one and replays what happened to each event along the edges:
+
+- Forged requests stop at **Rejected** and resends are caught at **Duplicate**.
+- Drafts and bot PRs turn off at **Skipped**.
+- Failed deliveries drop into the **Retry loop** and wait there with a ring that empties until their next try. When they run out of tries they move to **Dead letter**.
+
+It lays out horizontally on wide screens and vertically on phones (it measures its own width with `ResizeObserver`). The animation loop only runs while something is moving, and with reduced motion turned on it shows the counts without animating. Source: [`src/PipelineMap.tsx`](src/PipelineMap.tsx).
+
 ## How it works
 
 ```mermaid

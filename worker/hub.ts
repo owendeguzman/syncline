@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { nextState } from "./lib/delivery";
 import { buildSearchUrl, fromSearchItem, WATCHED_REPOS } from "./lib/github";
+import { percentile, perMinute, successRate } from "./lib/kpis";
 import { mapEventToTask } from "./lib/mapping";
 import { createTask, type TaskStore } from "./lib/mock-tasks-api";
 import type { Attempt, EventRecord, EventStatus, Health, HubSnapshot, InboundEvent, TaskPayload } from "./lib/types";
@@ -56,6 +57,11 @@ export class SyncHub extends DurableObject<Env> {
     return { result };
   }
 
+  /** Count a webhook that failed its signature check. It never reaches the inbox, only this counter. */
+  async noteRejected(): Promise<void> {
+    this.setMeta("rejected", String(Number(this.getMeta("rejected") ?? 0) + 1));
+  }
+
   /** Check GitHub right now, unless it was checked in the last few seconds. */
   async pollNow(): Promise<{ result: string }> {
     const last = Number(this.getMeta("last_poll_at") ?? 0);
@@ -101,17 +107,24 @@ export class SyncHub extends DurableObject<Env> {
     const count = (status: EventStatus) =>
       Number(this.sql.exec("SELECT COUNT(*) AS c FROM events WHERE status = ?", status).one().c);
 
-    const recent = this.sql.exec("SELECT ok FROM attempts WHERE at > ?", now - 15 * 60_000).toArray();
-    const attemptSuccessRate = recent.length ? recent.filter((a) => a.ok === 1).length / recent.length : null;
+    const hourAgo = now - 60 * 60_000;
+    const attempts = this.sql
+      .exec("SELECT at, ok FROM attempts WHERE at > ?", now - 30 * 60_000)
+      .toArray()
+      .map((a) => ({ at: Number(a.at), ok: a.ok === 1 }));
+    const recentRate = successRate(attempts, now - 15 * 60_000, now + 1);
+    const previousRate = successRate(attempts, now - 30 * 60_000, now - 15 * 60_000);
 
-    const latencies = this.sql
+    // Time to task for every event delivered in the last hour, and when each task was created.
+    const deliveries = this.sql
       .exec(
-        `SELECT a.at + a.duration_ms - e.received_at AS ms FROM events e
-         JOIN attempts a ON a.event_id = e.id AND a.ok = 1 ORDER BY ms`,
+        `SELECT a.at AS at, a.at + a.duration_ms - e.received_at AS ms FROM events e
+         JOIN attempts a ON a.event_id = e.id AND a.ok = 1 WHERE a.at > ?`,
+        hourAgo,
       )
       .toArray()
-      .map((r) => Number(r.ms));
-    const medianDeliveryMs = latencies.length ? latencies[Math.floor(latencies.length / 2)] : null;
+      .map((r) => ({ at: Number(r.at), ms: Number(r.ms) }));
+    const latencies = deliveries.map((d) => d.ms).sort((x, y) => x - y);
 
     const stats = {
       received: Number(this.sql.exec("SELECT COUNT(*) AS c FROM events").one().c),
@@ -120,14 +133,19 @@ export class SyncHub extends DurableObject<Env> {
       dead: count("dead"),
       skipped: count("skipped"),
       duplicatesBlocked: Number(this.getMeta("duplicates_blocked") ?? 0),
-      attemptSuccessRate,
-      medianDeliveryMs,
+      rejected: Number(this.getMeta("rejected") ?? 0),
+      tasksPerMinute: perMinute(deliveries.map((d) => d.at), now),
+      tasksLastHour: deliveries.length,
+      successRate: recentRate,
+      successRatePrevious: previousRate,
+      p50DeliveryMs: percentile(latencies, 50),
+      p95DeliveryMs: percentile(latencies, 95),
     };
 
     let health: Health = "healthy";
     // "Failing" means a person has to act (something is dead-lettered). Retries alone are the system coping.
     if (stats.dead > 0) health = "failing";
-    else if (stats.retrying > 0 || (attemptSuccessRate !== null && attemptSuccessRate < 0.9)) health = "degraded";
+    else if (stats.retrying > 0 || (recentRate !== null && recentRate < 0.9)) health = "degraded";
 
     const num = (key: string) => {
       const v = this.getMeta(key);

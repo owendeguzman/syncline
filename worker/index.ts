@@ -54,7 +54,10 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   if (raw.length > 200_000) return json({ error: "Payload too large" }, 413);
 
   const check = await verifySignature(env.WEBHOOK_SECRET, raw, request.headers.get("x-hub-signature-256"));
-  if (!check.ok) return json({ error: `Invalid signature (${check.reason})` }, 401);
+  if (!check.ok) {
+    await hub(env).noteRejected();
+    return json({ error: `Invalid signature (${check.reason})` }, 401);
+  }
 
   const eventName = request.headers.get("x-github-event");
   if (eventName === "ping") return json({ result: "pong" });

@@ -1,3 +1,6 @@
+// Small formatting helpers, so every screen writes times, durations and labels the same way.
+// Times use en-GB (24-hour clock, like Denmark) and always come from the server clock (see useSnapshot).
+
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export const formatTime = (ms: number) => time.format(ms);

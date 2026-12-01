@@ -30,7 +30,7 @@ The dashboard draws the pipeline (GitHub → Verify → Dedupe → Route → Del
 - Drafts and bot PRs turn off at **Skipped**.
 - Failed deliveries drop into the **Retry loop** and wait there with a ring that empties until their next try. When they run out of tries they move to **Dead letter**.
 
-It lays out horizontally on wide screens and vertically on phones (it measures its own width with `ResizeObserver`). The animation loop only runs while something is moving, and with reduced motion turned on it shows the counts without animating. Source: [`src/PipelineMap.tsx`](src/PipelineMap.tsx).
+It lays out horizontally on wide screens and vertically on phones (it measures its own width with `ResizeObserver`). The animation loop only runs while something is moving, and with reduced motion turned on it shows the counts without animating. Source: [`src/components/PipelineMap.tsx`](src/components/PipelineMap.tsx).
 
 ### The rule editor
 
@@ -62,16 +62,16 @@ flowchart LR
 
 | Concern | What Syncline does | Where |
 | --- | --- | --- |
-| **Real source** | One GitHub search request covers all 12 repos. It runs every 60 s, and only while someone has had the dashboard open in the last 3 minutes, so an idle demo makes no API calls. | [`worker/hub.ts`](worker/hub.ts), [`worker/lib/github.ts`](worker/lib/github.ts) |
+| **Real source** | One GitHub search request covers all 12 repos. It runs every 60 s, and only while someone has had the dashboard open in the last 3 minutes, so an idle demo makes no API calls. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts), [`worker/lib/github.ts`](worker/lib/github.ts) |
 | **Routing rules** | Issues → triage tasks, urgent if labelled bug, regression, crash or security. Ready PRs → review tasks. Drafts and bot PRs are skipped, with the reason stored. | [`worker/lib/mapping.ts`](worker/lib/mapping.ts) |
 | **Authenticity** | The webhook endpoint takes real GitHub deliveries, signed with `X-Hub-Signature-256` (HMAC-SHA256 of the raw body). The comparison runs in constant time, and the tests check against GitHub's own published example. | [`worker/lib/signature.ts`](worker/lib/signature.ts) |
 | **Untrusted input** | Payloads are parsed field by field, strings are length-capped, and only `https://github.com/` links are kept. | [`worker/lib/github.ts`](worker/lib/github.ts) |
-| **Duplicates** | Polled items and webhooks map to the same id (`gh_<GitHub id>`). Whichever arrives first wins, and overlapping poll windows are absorbed. | [`worker/hub.ts`](worker/hub.ts) |
+| **Duplicates** | Polled items and webhooks map to the same id (`gh_<GitHub id>`). Whichever arrives first wins, and overlapping poll windows are absorbed. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts) |
 | **Exactly one task** | The event id is sent as an idempotency key. If a create succeeds but the response is lost, the retry gets the original task back. | [`worker/lib/mock-tasks-api.ts`](worker/lib/mock-tasks-api.ts) |
 | **Retries** | Exponential backoff with full jitter (2 s, 4 s, 8 s… capped at 30 s, up to 8 attempts). Only 408, 429, 5xx and timeouts are retried. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
 | **Dead letters** | After 8 failed attempts the event is parked and shown in red. A person can retry it from the UI, and its history is kept. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
-| **Rate limits** | GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until GitHub's reset time. | [`worker/hub.ts`](worker/hub.ts) |
-| **Scheduling** | No cron. One Durable Object alarm wakes the pipeline for whichever comes first, the next retry or the next poll. | [`worker/hub.ts`](worker/hub.ts) |
+| **Rate limits** | GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until GitHub's reset time. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts) |
+| **Scheduling** | No cron. One Durable Object alarm wakes the pipeline for whichever comes first, the next retry or the next poll. | [`worker/hub/SyncHub.ts`](worker/hub/SyncHub.ts) |
 
 The rules (routing, retry decisions, signature checks, GitHub parsing) are pure functions without I/O, covered by fast unit tests. The Durable Object is a thin layer around them.
 
@@ -81,6 +81,31 @@ The rules (routing, retry decisions, signature checks, GitHub parsing) are pure 
 - **Polling the public repos**, because GitHub only sends webhooks for repos you own. The webhook endpoint is ready for one you do own (see below).
 - **The dashboard polls every 1.5 s** instead of using WebSockets. It's simpler, and it pauses when the tab is hidden.
 - **Storage is capped at the newest 200 events**, because the demo is public.
+
+## Code map
+
+```
+worker/
+  index.ts              HTTP routes only
+  webhook.ts            POST /api/webhooks/github: size → signature → parse → store
+  demo.ts               the demo buttons that act as GitHub (resend, forged signature, attack)
+  hub/
+    SyncHub.ts          the Durable Object: store → route → deliver → retry, plus the alarm
+    event-store.ts      every query about events, attempts and tasks
+    incident-store.ts   every query about chaos incidents
+    settings.ts         typed stored settings and counters
+    stats.ts            the dashboard numbers
+    github-poller.ts    one GitHub search request
+    schema.ts           the SQLite tables, column by column
+  lib/                  pure logic with unit tests: rules, delivery, signature, github, incident-report, kpis
+src/
+  App.tsx               the shell: navigation, current page, drawer, toast
+  pages/                one file per page
+  components/           one component per file
+  lib/                  API client, formatting, and the hooks for data, routing and actions
+```
+
+The reasoning behind the structure and the main choices is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Stack
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { matches, route, type Rule, type RuleCondition } from "../worker/lib/rules";
-import type { EventRecord, HubSnapshot } from "../worker/lib/types";
-import { api } from "./api";
-import { Icon } from "./components";
+import { matches, route, type Rule, type RuleCondition } from "../../worker/lib/rules";
+import type { EventRecord, HubSnapshot } from "../../worker/lib/types";
+import { api } from "../lib/api";
+import { Icon } from "../components/Icon";
 
 /**
  * The rule editor. Changes are a draft until published. While you edit, the draft is run against the last

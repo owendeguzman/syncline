@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import type { EventRecord } from "../worker/lib/types";
-import { Icon } from "./components";
-import { EVENT_LABEL, formatDuration, formatTime, STATUS_LABEL } from "./format";
+import type { EventRecord } from "../../worker/lib/types";
+import { Icon } from "./Icon";
+import { EVENT_LABEL, formatDuration, formatTime, STATUS_LABEL } from "../lib/format";
 
 interface Props {
   event: EventRecord;
@@ -13,7 +13,7 @@ interface Props {
 }
 
 /** Slide-over drawer on desktop, full-screen sheet on phones. */
-export function EventDetail({ event, now, busy, onClose, onRetry, onResend }: Props) {
+export function EventDrawer({ event, now, busy, onClose, onRetry, onResend }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<Element | null>(null);
 

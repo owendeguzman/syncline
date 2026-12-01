@@ -1,5 +1,5 @@
-import type { HubSnapshot, Incident, ScenarioKind } from "../worker/lib/types";
-import { formatDuration, formatTime } from "./format";
+import type { HubSnapshot, Incident, ScenarioKind } from "../../worker/lib/types";
+import { formatDuration, formatTime } from "../lib/format";
 
 const SCENARIOS: Array<{ kind: ScenarioKind; title: string; body: string; proves: string }> = [
   {
@@ -29,7 +29,7 @@ interface Props {
   onRun: (kind: ScenarioKind) => void;
 }
 
-export function IncidentsPage({ snapshot, now, busy, onRun }: Props) {
+export function ChaosPage({ snapshot, now, busy, onRun }: Props) {
   const incidents = snapshot?.incidents ?? [];
   const running = incidents.find((i) => i.status !== "resolved");
   const resolved = incidents.filter((i) => i.status === "resolved");

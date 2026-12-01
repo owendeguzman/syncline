@@ -1,5 +1,12 @@
-import type { Rule } from "../worker/lib/rules";
-import type { HubSnapshot, ScenarioKind } from "../worker/lib/types";
+import type { Rule } from "../../worker/lib/rules";
+import type { HubSnapshot, ScenarioKind } from "../../worker/lib/types";
+
+/**
+ * Every call the browser makes to the Worker, in one place.
+ * Why a plain object of functions instead of a client library: there are nine endpoints and they all
+ * return JSON. One `post` helper turns a non-2xx response into an Error with the server's message,
+ * so callers only handle the happy path and useActions shows the error.
+ */
 
 export type SimulateKind = "duplicate" | "bad-signature";
 

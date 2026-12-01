@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import type { EventRecord, HubSnapshot } from "../worker/lib/types";
+import type { EventRecord, HubSnapshot } from "../../worker/lib/types";
 
 /**
  * A live map of the pipeline. Every moving dot is a real event: when a new snapshot arrives we diff it against

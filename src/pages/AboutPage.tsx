@@ -11,7 +11,7 @@ const CONCERNS: Array<[string, string]> = [
   ["Rate limits", "GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until the reset time GitHub gives instead of hammering the API."],
 ];
 
-export function About() {
+export function AboutPage() {
   return (
     <article className="about">
       <header className="page-head">

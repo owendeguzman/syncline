@@ -349,7 +349,7 @@ td.col-title { max-width: 0; min-width: 200px; }
   td.col-title { min-width: 0; }
 }
 @media (min-width: 900px) {
-  .main-dashboard .panel .table-wrap { max-height: 520px; }
+  .main-pipeline .panel .table-wrap { max-height: 520px; }
 }
 
 /* Filters: a segmented row, square */

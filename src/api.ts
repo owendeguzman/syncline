@@ -1,6 +1,6 @@
 import type { HubSnapshot } from "../worker/lib/types";
 
-export type SimulateKind = "deal.won" | "deal.lost" | "contact.created" | "duplicate" | "bad-signature" | "burst";
+export type SimulateKind = "duplicate" | "bad-signature";
 
 export interface SimulateResult {
   status: number;
@@ -25,6 +25,7 @@ export const api = {
     return res.json();
   },
   simulate: (kind: SimulateKind, replayId?: string) => post<SimulateResult>("/api/simulate", { kind, replayId }),
+  poll: () => post<{ result: string }>("/api/poll"),
   retry: (id: string) => post<{ ok: boolean }>(`/api/events/${encodeURIComponent(id)}/retry`),
   setFailureRate: (failureRate: number) => post<{ ok: boolean }>("/api/settings", { failureRate }),
   reset: () => post<{ ok: boolean }>("/api/reset"),

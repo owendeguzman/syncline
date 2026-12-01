@@ -230,6 +230,21 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 .result-warn { background: var(--warn-soft); color: var(--warn); }
 .result-error { background: var(--bad-soft); color: var(--bad); }
 
+/* Live source */
+.source { display: grid; gap: 8px; }
+.source-name { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot-live { background: var(--ok); box-shadow: 0 0 0 0 var(--ok); animation: live 2s ease-out infinite; }
+.dot-bad { background: var(--bad); }
+@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+details summary { cursor: pointer; font-size: 0.8125rem; color: var(--ink-2); width: fit-content; }
+.repo-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: 0.75rem; }
+.source-status { margin: 0; font-size: 0.8125rem; color: var(--ink-2); }
+.source-error { color: var(--bad); }
+.source-row { display: flex; align-items: center; gap: 12px; }
+.gh-link { font-size: 0.875rem; font-weight: 600; margin-left: auto; }
+.detail-status { flex-wrap: wrap; }
+
 /* Panels holding tables */
 .panel { display: flex; flex-direction: column; padding-bottom: 6px; }
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
@@ -241,7 +256,7 @@ table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 0.75rem; font-weight: 600; color: var(--ink-2); padding: 0 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: none; }
-td.col-result { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.clip { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 th:first-child, td:first-child { padding-left: 0; }
 th:last-child, td:last-child { padding-right: 0; }
 .num { text-align: right; }
@@ -251,9 +266,21 @@ tbody tr:hover td { background: var(--accent-soft); }
 .row-button:hover { text-decoration-color: currentColor; }
 tbody tr { cursor: pointer; }
 
+/* Title cell: type tag + title on one line, repo#number underneath */
+/* max-width: 0 + width: 100% lets the title take the spare width and truncate, instead of pushing columns off-screen */
+td.col-title, th.col-title { width: 100%; }
+td.col-title { max-width: 0; min-width: 200px; }
+.col-title .row-button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; text-decoration: none; }
+.title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.row-button:hover .title-text { text-decoration: underline; text-underline-offset: 3px; }
+.repo { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { flex: none; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 4px; }
+.kind-issue { background: var(--info-soft); color: var(--info); }
+.kind-pr { background: var(--accent-soft); color: var(--accent); }
+
 @media (max-width: 640px) {
-  .col-company, .col-attempts { display: none; }
-  td.col-result { max-width: 120px; }
+  .col-attempts, .col-result { display: none; }
+  td.col-title { min-width: 0; }
 }
 
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }

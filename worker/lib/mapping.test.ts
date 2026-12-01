@@ -1,47 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { mapEventToTask, parseCrmEvent } from "./mapping";
-import type { CrmEvent } from "./types";
+import { mapEventToTask } from "./mapping";
+import type { InboundEvent } from "./types";
 
-const base: CrmEvent = {
-  id: "evt_1",
-  type: "deal.won",
+const issue: InboundEvent = {
+  id: "gh_1",
+  type: "issue.opened",
   occurredAt: "2026-12-01T10:00:00Z",
-  data: { company: "Fjord Freight", contact: "Sara Lind", amountDkk: 150_000 },
+  via: "poll",
+  data: {
+    repo: "vitejs/vite",
+    number: 42,
+    title: "HMR breaks on save",
+    author: "sara",
+    authorIsBot: false,
+    url: "https://github.com/vitejs/vite/issues/42",
+    labels: [],
+    draft: false,
+  },
 };
+const pr: InboundEvent = { ...issue, type: "pr.opened" };
 
-describe("mapping CRM events to tasks", () => {
-  it("turns a big won deal into a high-priority onboarding task due tomorrow", () => {
-    const task = mapEventToTask(base);
-    expect(task).toMatchObject({ title: "Kick off onboarding for Fjord Freight", priority: "high", dueInDays: 1 });
+describe("routing GitHub activity to tasks", () => {
+  it("turns a new issue into a triage task due in three days", () => {
+    expect(mapEventToTask(issue)).toEqual({
+      task: {
+        title: "Triage #42: HMR breaks on save",
+        description: "@sara opened an issue in vitejs/vite.",
+        dueInDays: 3,
+        priority: "normal",
+        link: "https://github.com/vitejs/vite/issues/42",
+      },
+    });
   });
 
-  it("gives small deals normal priority", () => {
-    expect(mapEventToTask({ ...base, data: { ...base.data, amountDkk: 30_000 } })?.priority).toBe("normal");
+  it("makes bug and regression issues high priority, due tomorrow", () => {
+    const result = mapEventToTask({ ...issue, data: { ...issue.data, labels: ["Type: Bug"] } });
+    expect(result).toMatchObject({ task: { priority: "high", dueInDays: 1 } });
   });
 
-  it("creates an intro call for new contacts", () => {
-    expect(mapEventToTask({ ...base, type: "contact.created" })?.title).toBe("Intro call with Sara Lind");
+  it("turns a ready pull request into a review task", () => {
+    expect(mapEventToTask(pr)).toMatchObject({ task: { title: "Review PR #42: HMR breaks on save" } });
   });
 
-  it("skips lost deals", () => {
-    expect(mapEventToTask({ ...base, type: "deal.lost" })).toBeNull();
-  });
-});
-
-describe("parsing webhook bodies", () => {
-  it("accepts a valid event", () => {
-    expect(parseCrmEvent(base)).toEqual(base);
+  it("skips draft pull requests", () => {
+    expect(mapEventToTask({ ...pr, data: { ...pr.data, draft: true } })).toHaveProperty("skip");
   });
 
-  it("rejects unknown types and missing fields", () => {
-    expect(parseCrmEvent({ ...base, type: "deal.deleted" })).toBeNull();
-    expect(parseCrmEvent({ ...base, data: { company: "X" } })).toBeNull();
-    expect(parseCrmEvent(null)).toBeNull();
-    expect(parseCrmEvent("evt")).toBeNull();
-  });
-
-  it("drops unexpected fields", () => {
-    const parsed = parseCrmEvent({ ...base, data: { ...base.data, admin: true } });
-    expect(parsed?.data).not.toHaveProperty("admin");
+  it("skips anything opened by a bot", () => {
+    const result = mapEventToTask({ ...pr, data: { ...pr.data, author: "dependabot[bot]", authorIsBot: true } });
+    expect(result).toEqual({ skip: "Opened by a bot (@dependabot[bot]). Automation handles these." });
   });
 });

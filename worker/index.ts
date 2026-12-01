@@ -1,6 +1,5 @@
-import { parseCrmEvent } from "./lib/mapping";
+import { fromWebhook, toWebhook } from "./lib/github";
 import { signPayload, verifySignature } from "./lib/signature";
-import type { CrmEvent, CrmEventType } from "./lib/types";
 
 export { SyncHub } from "./hub";
 
@@ -14,13 +13,13 @@ function hub(env: Env) {
 
 export default {
   async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    const { pathname } = url;
+    const { pathname } = new URL(request.url);
     const method = request.method;
 
     try {
-      if (method === "POST" && pathname === "/api/webhooks/crm") return await handleWebhook(request, env);
+      if (method === "POST" && pathname === "/api/webhooks/github") return await handleWebhook(request, env);
       if (method === "GET" && pathname === "/api/state") return json(await hub(env).snapshot());
+      if (method === "POST" && pathname === "/api/poll") return json(await hub(env).pollNow());
       if (method === "POST" && pathname === "/api/simulate") return await handleSimulate(request, env);
 
       const retry = pathname.match(/^\/api\/events\/([^/]+)\/retry$/);
@@ -46,18 +45,19 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** The public webhook endpoint. Anything without a valid, fresh signature is rejected before it touches storage. */
+/**
+ * Accepts real GitHub webhooks (`issues` and `pull_request` events). Point a repo's webhook here with
+ * content type application/json and the same secret. Unsigned or wrongly signed requests never touch storage.
+ */
 async function handleWebhook(request: Request, env: Env): Promise<Response> {
   const raw = await request.text();
-  if (raw.length > 10_000) return json({ error: "Payload too large" }, 413);
+  if (raw.length > 200_000) return json({ error: "Payload too large" }, 413);
 
-  const check = await verifySignature(
-    env.WEBHOOK_SECRET,
-    raw,
-    request.headers.get("x-crm-signature"),
-    Math.floor(Date.now() / 1000),
-  );
+  const check = await verifySignature(env.WEBHOOK_SECRET, raw, request.headers.get("x-hub-signature-256"));
   if (!check.ok) return json({ error: `Invalid signature (${check.reason})` }, 401);
+
+  const eventName = request.headers.get("x-github-event");
+  if (eventName === "ping") return json({ result: "pong" });
 
   let parsed: unknown;
   try {
@@ -65,72 +65,36 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   } catch {
     return json({ error: "Body is not JSON" }, 400);
   }
-  const event = parseCrmEvent(parsed);
-  if (!event) return json({ error: "Body is not a valid CRM event" }, 422);
+  const event = fromWebhook(eventName, parsed);
+  // Other events and actions (closed, labeled…) are fine to receive. We just don't sync them.
+  if (!event) return json({ result: "ignored" });
 
   const { result } = await hub(env).ingest(event);
-  // 200 for duplicates as well: the sender did nothing wrong and shouldn't keep retrying.
+  // 200 for duplicates too: the sender did nothing wrong and shouldn't retry.
   return json({ result }, result === "accepted" ? 202 : 200);
 }
 
-// ---------- Demo traffic ----------
-// The browser can't hold the webhook secret, so the "simulate" buttons ask the Worker to play the CRM:
-// it builds an event, signs it and sends it through the exact same handler a real webhook would use.
-
-const COMPANIES = ["Nordlys Logistik", "Havn & Co", "Kobber Energi", "Fjord Freight", "Lindholm Retail", "Brink Medical"];
-const CONTACTS = ["Mette Holm", "Jonas Berg", "Sara Lind", "Ali Hassan", "Freja Dahl", "Mikkel Juhl"];
-
-const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
-
-function fakeEvent(type: CrmEventType): CrmEvent {
-  return {
-    id: `evt_${crypto.randomUUID().slice(0, 12)}`,
-    type,
-    occurredAt: new Date().toISOString(),
-    data: {
-      company: pick(COMPANIES),
-      contact: pick(CONTACTS),
-      ...(type === "deal.won" ? { amountDkk: Math.round(20 + Math.random() * 230) * 1_000 } : {}),
-    },
-  };
-}
-
-type SimulateKind = CrmEventType | "duplicate" | "bad-signature" | "burst";
+// ---------- Demo buttons ----------
+// The browser can't hold the webhook secret, so "resend" and "forged signature" ask the Worker to play GitHub:
+// it rebuilds a real stored event as a GitHub webhook and sends it through the exact handler a real one uses.
 
 async function handleSimulate(request: Request, env: Env): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as { kind?: SimulateKind; replayId?: string } | null;
+  const body = (await request.json().catch(() => null)) as { kind?: string; replayId?: string } | null;
   const kind = body?.kind;
+  if (kind !== "duplicate" && kind !== "bad-signature") return json({ error: "Unknown simulate kind" }, 400);
 
-  const send = async (event: CrmEvent, secret = env.WEBHOOK_SECRET) => {
-    const raw = JSON.stringify(event);
-    const signed = new Request(new URL("/api/webhooks/crm", request.url), {
-      method: "POST",
-      headers: { "x-crm-signature": await signPayload(secret, raw, Math.floor(Date.now() / 1000)) },
-      body: raw,
-    });
-    const res = await handleWebhook(signed, env);
-    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-  };
+  const snapshot = await hub(env).snapshot();
+  const original = snapshot.events.find((e) => e.id === body?.replayId) ?? snapshot.events[0];
+  if (!original) return json({ error: "No events yet. Wait for the first poll." }, 409);
 
-  switch (kind) {
-    case "deal.won":
-    case "deal.lost":
-    case "contact.created":
-      return json(await send(fakeEvent(kind)));
-    case "burst": {
-      const types: CrmEventType[] = ["deal.won", "contact.created", "deal.lost"];
-      for (let i = 0; i < 10; i++) await send(fakeEvent(pick(types)));
-      return json({ status: 202, body: { result: "10 events sent" } });
-    }
-    case "duplicate": {
-      const snapshot = await hub(env).snapshot();
-      const original = snapshot.events.find((e) => e.id === body?.replayId) ?? snapshot.events[0];
-      if (!original) return json({ error: "Send an event first" }, 409);
-      return json(await send(original.payload));
-    }
-    case "bad-signature":
-      return json(await send(fakeEvent("deal.won"), "not-the-real-secret"));
-    default:
-      return json({ error: "Unknown simulate kind" }, 400);
-  }
+  const { eventName, body: payload } = toWebhook(original.payload);
+  const raw = JSON.stringify(payload);
+  const secret = kind === "bad-signature" ? "not-the-real-secret" : env.WEBHOOK_SECRET;
+  const signed = new Request(new URL("/api/webhooks/github", request.url), {
+    method: "POST",
+    headers: { "x-github-event": eventName, "x-hub-signature-256": await signPayload(secret, raw) },
+    body: raw,
+  });
+  const res = await handleWebhook(signed, env);
+  return json({ status: res.status, body: await res.json() });
 }

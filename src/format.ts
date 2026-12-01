@@ -21,7 +21,13 @@ export const STATUS_LABEL = {
 } as const;
 
 export const EVENT_LABEL = {
-  "deal.won": "Deal won",
-  "deal.lost": "Deal lost",
-  "contact.created": "New contact",
+  "issue.opened": "Issue",
+  "pr.opened": "Pull request",
 } as const;
+
+export function formatAgo(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 5) return "just now";
+  if (s < 60) return `${s} s ago`;
+  return `${Math.floor(s / 60)} min ago`;
+}

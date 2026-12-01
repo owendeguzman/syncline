@@ -11,7 +11,7 @@ function memoryStore(): TaskStore & { size: () => number } {
   };
 }
 
-const task: TaskPayload = { title: "Intro call", description: "", dueInDays: 2, priority: "normal" };
+const task: TaskPayload = { title: "Triage #1", description: "", dueInDays: 2, priority: "normal", link: "https://github.com/" };
 
 describe("mock task API", () => {
   it("creates a task when it doesn't fail", () => {

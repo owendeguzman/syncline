@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { EventRecord, EventStatus, Health, HubSnapshot } from "../worker/lib/types";
+import type { EventRecord, EventStatus, Health, HubSnapshot, SourceStatus } from "../worker/lib/types";
 import type { SimulateKind } from "./api";
-import { EVENT_LABEL, formatDuration, formatPercent, formatTime, STATUS_LABEL } from "./format";
+import { formatAgo, formatDuration, formatPercent, formatTime, STATUS_LABEL } from "./format";
 
 export interface Message {
   text: string;
@@ -77,13 +77,17 @@ interface ControlsProps {
   hasEvents: boolean;
   hasSelection: boolean;
   failureRate: number;
+  source: SourceStatus | undefined;
+  now: number;
   message: Message | null;
+  onPoll: () => void;
   onSimulate: (kind: SimulateKind) => void;
   onFailureRate: (rate: number) => void;
   onReset: () => void;
 }
 
-export function Controls({ busy, hasEvents, hasSelection, failureRate, message, onSimulate, onFailureRate, onReset }: ControlsProps) {
+export function Controls(props: ControlsProps) {
+  const { busy, hasEvents, hasSelection, failureRate, source, now, message, onPoll, onSimulate, onFailureRate, onReset } = props;
   // While dragging, show the local value. Only send it to the server when the user lets go.
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? failureRate;
@@ -93,22 +97,41 @@ export function Controls({ busy, hasEvents, hasSelection, failureRate, message, 
     setDraft(null);
   };
 
+  const nextIn = source?.nextPollAt ? Math.max(0, Math.ceil((source.nextPollAt - now) / 1000)) : null;
+
   return (
-    <section className="card controls" aria-labelledby="controls-title">
-      <h2 id="controls-title">Send webhooks</h2>
-      <div className="button-row">
-        <button onClick={() => onSimulate("deal.won")} disabled={busy}>Deal won</button>
-        <button onClick={() => onSimulate("contact.created")} disabled={busy}>New contact</button>
-        <button onClick={() => onSimulate("deal.lost")} disabled={busy}>Deal lost</button>
-        <button onClick={() => onSimulate("burst")} disabled={busy}>Burst of 10</button>
+    <section className="card controls" aria-labelledby="source-title">
+      <h2 id="source-title">Live source</h2>
+      <div className="source">
+        <p className="source-name">
+          <span className={`dot ${source && !source.ok ? "dot-bad" : "dot-live"}`} aria-hidden="true" />
+          New issues and PRs on GitHub
+        </p>
+        <details>
+          <summary>{source?.repos.length ?? "–"} public repos</summary>
+          <ul className="repo-list">
+            {source?.repos.map((r) => (
+              <li key={r}><a href={`https://github.com/${r}`} target="_blank" rel="noreferrer">{r}</a></li>
+            ))}
+          </ul>
+        </details>
+        <p className={`source-status${source && !source.ok ? " source-error" : ""}`} aria-live="polite">
+          {!source || source.lastPollAt === null
+            ? "Checking GitHub…"
+            : <>Checked {formatAgo(source.lastPollAt, now)} · {source.lastResult}</>}
+        </p>
+        <div className="source-row">
+          <button className="secondary" onClick={onPoll} disabled={busy}>Check now</button>
+          <span className="hint">{nextIn === null ? "" : nextIn === 0 ? "Checking…" : `Next check in ${nextIn} s`}</span>
+        </div>
       </div>
 
       <h2>Break things</h2>
       <div className="button-row">
         <button className="secondary" onClick={() => onSimulate("duplicate")} disabled={busy || !hasEvents}>
-          Resend {hasSelection ? "selected" : "latest"} event
+          Resend {hasSelection ? "selected" : "latest"} as webhook
         </button>
-        <button className="secondary" onClick={() => onSimulate("bad-signature")} disabled={busy}>Forged signature</button>
+        <button className="secondary" onClick={() => onSimulate("bad-signature")} disabled={busy || !hasEvents}>Forged signature</button>
       </div>
 
       <div className="slider">
@@ -127,14 +150,14 @@ export function Controls({ busy, hasEvents, hasSelection, failureRate, message, 
           onKeyUp={commit}
           onBlur={commit}
         />
-        <p className="hint">Failures are 429s, 500s, 503s and timeouts. Try 80%, then set it back to 0% and watch the queue drain.</p>
+        <p className="hint">Failures are 429s, 500s, 503s and timeouts. Try 80%, click Check now, then set it back to 0% and watch the queue drain.</p>
       </div>
 
       <p className={`result${message ? ` result-${message.tone}` : ""}`} role="status" aria-live="polite">
-        {message?.text ?? "Responses from the webhook endpoint show up here."}
+        {message?.text ?? "Webhook responses show up here."}
       </p>
 
-      <button className="link" onClick={onReset} disabled={busy}>Clear demo data</button>
+      <button className="link" onClick={onReset} disabled={busy}>Clear and start over</button>
     </section>
   );
 }
@@ -159,9 +182,8 @@ export function EventTable({ events, loaded, selectedId, now, onSelect, compact 
       <table className={compact ? "compact" : undefined}>
         <thead>
           <tr>
-            <th scope="col">Received</th>
-            <th scope="col">Event</th>
-            <th scope="col" className="col-company">Company</th>
+            <th scope="col">Opened</th>
+            <th scope="col" className="col-title">Issue or pull request</th>
             <th scope="col">Status</th>
             <th scope="col" className="num col-attempts">Tries</th>
             <th scope="col" className="col-result">Result</th>
@@ -170,18 +192,19 @@ export function EventTable({ events, loaded, selectedId, now, onSelect, compact 
         <tbody>
           {events?.map((event) => (
             <tr key={event.id} className={event.id === selectedId ? "selected" : undefined} onClick={() => onSelect(event.id)}>
-              <td className="mono">{formatTime(event.receivedAt)}</td>
-              <td>
+              <td className="mono">{formatTime(Date.parse(event.payload.occurredAt) || event.receivedAt)}</td>
+              <td className="col-title">
                 {/* The click bubbles up to the row, so keyboard users get the same action through this button. */}
                 <button className="row-button" aria-expanded={event.id === selectedId}>
-                  {EVENT_LABEL[event.type]}
-                  <span className="visually-hidden">, {event.payload.data.company}. Show details</span>
+                  <span className={`kind kind-${event.type === "pr.opened" ? "pr" : "issue"}`}>{event.type === "pr.opened" ? "PR" : "Issue"}</span>
+                  <span className="title-text">{event.payload.data.title}</span>
+                  <span className="visually-hidden">. Show details</span>
                 </button>
+                <span className="repo mono">{event.payload.data.repo}#{event.payload.data.number}</span>
               </td>
-              <td className="col-company">{event.payload.data.company}</td>
               <td><span className={`badge badge-${event.status}`}>{STATUS_LABEL[event.status]}</span></td>
               <td className="num mono col-attempts">{event.status === "skipped" ? "–" : event.history.length}</td>
-              <td className="mono muted col-result">{resultText(event, now)}</td>
+              <td className="mono muted col-result"><span className="clip">{resultText(event, now)}</span></td>
             </tr>
           ))}
         </tbody>
@@ -197,7 +220,8 @@ function resultText(event: EventRecord, now: number): string {
     return s === 0 ? "retrying now" : `next try in ${s} s`;
   }
   if (event.status === "dead") return event.lastError ?? "";
-  if (event.status === "skipped") return "no task for this type";
+  // Just the first sentence of the skip rule, e.g. "Draft pull request". The drawer shows the rest.
+  if (event.status === "skipped") return event.lastError?.split(". ")[0] ?? "skipped";
   return "";
 }
 

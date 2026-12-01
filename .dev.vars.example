@@ -1,2 +1,5 @@
-# Copy to .dev.vars for local development. In production set it with: npx wrangler secret put WEBHOOK_SECRET
+# Copy to .dev.vars for local development.
+# In production set these with: npx wrangler secret put WEBHOOK_SECRET  (and GITHUB_TOKEN, optional)
 WEBHOOK_SECRET=local-dev-secret-change-me
+# Optional. A token with no scopes raises GitHub's search limit from 10 to 30 requests a minute.
+GITHUB_TOKEN=

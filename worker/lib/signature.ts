@@ -1,6 +1,5 @@
-// HMAC-SHA256 webhook signatures, the same scheme most SaaS webhooks use.
-// Header format: "t=<unix seconds>,v1=<hex digest of `${t}.${body}`>".
-// Including the timestamp in the signed string stops old requests from being replayed.
+// Webhook signatures in GitHub's format: `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the raw body>`.
+// Replays are handled by de-duplication on the event id rather than a timestamp, because GitHub doesn't sign one.
 
 const encoder = new TextEncoder();
 
@@ -16,7 +15,7 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Constant-time string compare so the check doesn't leak how many characters matched. */
+/** Constant-time compare so the check doesn't leak how many characters matched. */
 function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -24,29 +23,15 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export async function signPayload(secret: string, body: string, nowSeconds: number): Promise<string> {
-  return `t=${nowSeconds},v1=${await hmacHex(secret, `${nowSeconds}.${body}`)}`;
+export async function signPayload(secret: string, body: string): Promise<string> {
+  return `sha256=${await hmacHex(secret, body)}`;
 }
 
-export type SignatureResult = { ok: true } | { ok: false; reason: "missing" | "malformed" | "expired" | "mismatch" };
+export type SignatureResult = { ok: true } | { ok: false; reason: "missing" | "malformed" | "mismatch" };
 
-export async function verifySignature(
-  secret: string,
-  body: string,
-  header: string | null,
-  nowSeconds: number,
-  toleranceSeconds = 300,
-): Promise<SignatureResult> {
+export async function verifySignature(secret: string, body: string, header: string | null): Promise<SignatureResult> {
   if (!header) return { ok: false, reason: "missing" };
-  const parts = Object.fromEntries(
-    header.split(",").map((part) => {
-      const i = part.indexOf("=");
-      return [part.slice(0, i).trim(), part.slice(i + 1).trim()];
-    }),
-  );
-  const t = Number(parts.t);
-  if (!Number.isInteger(t) || !parts.v1) return { ok: false, reason: "malformed" };
-  if (Math.abs(nowSeconds - t) > toleranceSeconds) return { ok: false, reason: "expired" };
-  const expected = await hmacHex(secret, `${t}.${body}`);
-  return safeEqual(expected, parts.v1) ? { ok: true } : { ok: false, reason: "mismatch" };
+  const match = /^sha256=([0-9a-f]{64})$/.exec(header.trim());
+  if (!match) return { ok: false, reason: "malformed" };
+  return safeEqual(await hmacHex(secret, body), match[1]) ? { ok: true } : { ok: false, reason: "mismatch" };
 }

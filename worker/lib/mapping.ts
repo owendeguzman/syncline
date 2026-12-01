@@ -1,61 +1,39 @@
-import type { CrmEvent, TaskPayload } from "./types";
+import type { InboundEvent, TaskPayload } from "./types";
+
+export type MapResult = { task: TaskPayload } | { skip: string };
+
+const URGENT_LABEL = /bug|regression|crash|security|p0|p1/i;
 
 /**
- * Decide what task (if any) a CRM event turns into.
- * Returning null means "we don't sync this event type"; the event is recorded as skipped.
+ * The routing rules: which GitHub activity becomes a task, and how urgent it is.
+ * Anything returning `skip` is stored with the reason, so it's clear why no task was made.
  */
-export function mapEventToTask(event: CrmEvent): TaskPayload | null {
-  const { company, contact, amountDkk } = event.data;
-  switch (event.type) {
-    case "deal.won": {
-      const big = (amountDkk ?? 0) >= 100_000;
-      return {
-        title: `Kick off onboarding for ${company}`,
-        description: `Deal won${amountDkk ? ` (${formatDkk(amountDkk)})` : ""}. Book the kickoff with ${contact}.`,
-        dueInDays: big ? 1 : 3,
-        priority: big ? "high" : "normal",
-      };
-    }
-    case "contact.created":
-      return {
-        title: `Intro call with ${contact}`,
-        description: `New contact at ${company}. Reach out within two working days.`,
+export function mapEventToTask(event: InboundEvent): MapResult {
+  const { repo, number, title, author, authorIsBot, url, labels, draft } = event.data;
+
+  if (authorIsBot) return { skip: `Opened by a bot (@${author}). Automation handles these.` };
+
+  if (event.type === "pr.opened") {
+    if (draft) return { skip: "Draft pull request. A review task is made once it's ready." };
+    return {
+      task: {
+        title: `Review PR #${number}: ${title}`,
+        description: `@${author} opened a pull request in ${repo}.`,
         dueInDays: 2,
         priority: "normal",
-      };
-    case "deal.lost":
-      return null;
+        link: url,
+      },
+    };
   }
-}
 
-function formatDkk(amount: number): string {
-  return `${new Intl.NumberFormat("da-DK").format(amount)} DKK`;
-}
-
-/** Basic shape check for incoming JSON. We never trust webhook bodies. */
-export function parseCrmEvent(value: unknown): CrmEvent | null {
-  if (typeof value !== "object" || value === null) return null;
-  const v = value as Record<string, unknown>;
-  const data = v.data as Record<string, unknown> | undefined;
-  const types = ["deal.won", "deal.lost", "contact.created"];
-  if (
-    typeof v.id !== "string" || v.id.length === 0 || v.id.length > 100 ||
-    typeof v.type !== "string" || !types.includes(v.type) ||
-    typeof v.occurredAt !== "string" ||
-    typeof data !== "object" || data === null ||
-    typeof data.company !== "string" || typeof data.contact !== "string" ||
-    (data.amountDkk !== undefined && typeof data.amountDkk !== "number")
-  ) {
-    return null;
-  }
+  const urgent = labels.some((l) => URGENT_LABEL.test(l));
   return {
-    id: v.id,
-    type: v.type as CrmEvent["type"],
-    occurredAt: v.occurredAt,
-    data: {
-      company: data.company.slice(0, 120),
-      contact: data.contact.slice(0, 120),
-      ...(typeof data.amountDkk === "number" ? { amountDkk: data.amountDkk } : {}),
+    task: {
+      title: `Triage #${number}: ${title}`,
+      description: `@${author} opened an issue in ${repo}${labels.length ? ` (labels: ${labels.join(", ")})` : ""}.`,
+      dueInDays: urgent ? 1 : 3,
+      priority: urgent ? "high" : "normal",
+      link: url,
     },
   };
 }

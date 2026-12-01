@@ -1,12 +1,12 @@
 const CONCERNS: Array<[string, string]> = [
-  ["Authenticity", "Every webhook is signed with HMAC-SHA256 over a timestamp and the body. Old signatures are rejected, so a captured request can't be replayed, and the comparison runs in constant time."],
-  ["Validation", "Bodies are checked against the expected shape and unknown fields are dropped. Bad JSON gets a 400 and the wrong shape gets a 422."],
-  ["Duplicates", "Event ids are unique in storage. A resent webhook is answered with a 200 and otherwise ignored, so the sender stops retrying."],
+  ["Real source", "Every minute Syncline asks GitHub's search API for new issues and pull requests in 12 public repos, with one request for all of them. It only polls while someone has the dashboard open."],
+  ["Routing rules", "Issues become triage tasks, and bug or regression labels make them urgent. Ready pull requests become review tasks. Drafts and bot PRs are skipped, and the reason is stored with the event."],
+  ["Signed webhooks", "The webhook endpoint takes real GitHub deliveries, verified with X-Hub-Signature-256 (HMAC-SHA256 of the body), compared in constant time. Forged requests never reach storage."],
+  ["One id, two ways in", "An issue can arrive by polling or by webhook. Both map to the same id, so it's synced once whichever comes first. Overlapping poll windows are absorbed the same way."],
   ["Exactly one task", "The event id is sent to the task tool as an idempotency key. If a create succeeded but the response was lost, the retry gets the original task back."],
-  ["Retries", "Exponential backoff with full jitter: up to 2 s, 4 s, 8 s and so on, capped at 30 s. Only 408, 429, 5xx and timeouts are retried. A 400 won't fix itself."],
+  ["Retries", "Exponential backoff with full jitter: up to 2 s, 4 s, 8 s and so on, capped at 30 s. Only 408, 429, 5xx and timeouts are retried, because a 400 won't fix itself."],
   ["Dead letters", "After 5 failed attempts the event is parked and shown in red. A person can retry it, and its history is kept."],
-  ["Scheduling", "No cron and no polling loop. The Durable Object sets an alarm for the earliest due retry and books the next one when it fires."],
-  ["Consistency", "One Durable Object handles one request at a time, so a webhook and a retry can never race on the same event."],
+  ["Rate limits", "GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until the reset time GitHub gives instead of hammering the API."],
 ];
 
 export function About() {
@@ -16,17 +16,18 @@ export function About() {
         <div>
           <h1>How it works</h1>
           <p className="lede">
-            The hard part of an integration is rarely the happy path. It's what happens when the other system is slow,
-            rate-limited, down, or sends the same thing twice.
+            Live GitHub activity is turned into tasks in a task tool that fails on purpose. The hard part of an
+            integration is rarely the happy path. It's what happens when the other system is slow, rate-limited, down,
+            or sends the same thing twice.
           </p>
         </div>
       </header>
 
       <section className="card flow" aria-label="Request flow">
         <ol>
-          <li><strong>CRM</strong><span>sends a signed webhook</span></li>
-          <li><strong>Worker</strong><span>verifies the signature and validates the body</span></li>
-          <li><strong>SyncHub</strong><span>stores the event in SQLite and maps it to a task</span></li>
+          <li><strong>GitHub</strong><span>polled every minute, or sends a signed webhook</span></li>
+          <li><strong>Worker</strong><span>verifies signatures and validates the data</span></li>
+          <li><strong>SyncHub</strong><span>stores the event in SQLite and applies the routing rules</span></li>
           <li><strong>Task tool</strong><span>creates the task, or fails and gets retried</span></li>
         </ol>
       </section>
@@ -43,7 +44,8 @@ export function About() {
       <section className="card prose">
         <h2>Deliberate trade-offs</h2>
         <ul>
-          <li>The CRM and the task tool are simulated in-process, so the demo needs no accounts. In production the mock becomes a <code>fetch</code> to the real API and nothing else changes.</li>
+          <li>The GitHub data is real. The task tool is simulated in-process so you can control how flaky it is. In production it becomes a <code>fetch</code> to ClickUp, Jira or Asana and nothing else changes.</li>
+          <li>GitHub only sends webhooks for repos you own, so the public repos are polled. The webhook endpoint is ready for a repo you do own.</li>
           <li>The dashboard polls every 1.5 seconds instead of holding a WebSocket open. It's simpler, and it pauses when the tab is hidden.</li>
           <li>Storage keeps the newest 200 events, because the demo is public.</li>
         </ul>

@@ -40,9 +40,11 @@ export function EventDetail({ event, now, busy, onClose, onRetry, onResend }: Pr
         <div className="drawer-head">
           <div>
             <h2 id="detail-title" ref={heading} tabIndex={-1}>
-              {EVENT_LABEL[event.type]} · {event.payload.data.company}
+              {event.payload.data.title}
             </h2>
-            <p className="mono muted">{event.id}</p>
+            <p className="mono muted">
+              {EVENT_LABEL[event.type]} · {event.payload.data.repo}#{event.payload.data.number} · @{event.payload.data.author}
+            </p>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Close details">
             <Icon name="close" />
@@ -53,6 +55,10 @@ export function EventDetail({ event, now, busy, onClose, onRetry, onResend }: Pr
           <div className="detail-status">
             <span className={`badge badge-${event.status}`}>{STATUS_LABEL[event.status]}</span>
             {event.taskId && <span className="mono">Task {event.taskId}</span>}
+            <span className="muted">
+              Opened {formatTime(Date.parse(event.payload.occurredAt) || event.receivedAt)}, received {formatTime(event.receivedAt)} via {event.payload.via === "poll" ? "polling" : "webhook"}
+            </span>
+            <a className="gh-link" href={event.payload.data.url} target="_blank" rel="noreferrer">Open on GitHub ↗</a>
           </div>
 
           <div className="detail-actions">
@@ -84,14 +90,14 @@ export function EventDetail({ event, now, busy, onClose, onRetry, onResend }: Pr
             </>
           )}
 
-          <h3>Webhook from the CRM</h3>
+          <h3>Event, as Syncline stored it</h3>
           <pre>{JSON.stringify(event.payload, null, 2)}</pre>
 
           <h3>Task sent to the task tool</h3>
           {event.task ? (
             <pre>{JSON.stringify(event.task, null, 2)}</pre>
           ) : (
-            <p className="muted">Lost deals don't create tasks, so this event was recorded and skipped.</p>
+            <p className="muted">No task: {event.lastError ?? "this event type isn't synced."}</p>
           )}
         </div>
       </aside>

@@ -105,7 +105,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true"><Icon name="sync" /></span>
           <span>
             <span className="brand-name">Syncline</span>
-            <span className="brand-sub">Webhook sync demo</span>
+            <span className="brand-sub">GitHub → tasks sync</span>
           </span>
         </a>
         <HealthPill health={snapshot?.health} />
@@ -134,7 +134,7 @@ export function App() {
             <header className="page-head">
               <div>
                 <h1>Dashboard</h1>
-                <p className="lede">CRM webhooks become tasks in a flaky task tool. Break it on purpose and watch it recover.</p>
+                <p className="lede">Real new issues and pull requests from popular open-source repos become tasks in a flaky task tool. Break it on purpose and watch it recover.</p>
               </div>
             </header>
             <Stats snapshot={snapshot} />
@@ -144,7 +144,10 @@ export function App() {
                 hasEvents={Boolean(snapshot?.events.length)}
                 hasSelection={Boolean(selected)}
                 failureRate={snapshot?.failureRate ?? 0.3}
+                source={snapshot?.source}
+                now={now}
                 message={message}
+                onPoll={() => run(async () => { const { result } = await api.poll(); setMessage({ text: `GitHub: ${result}`, tone: "ok" }); })}
                 onSimulate={(kind) => simulate(kind, kind === "duplicate" ? selectedId ?? undefined : undefined)}
                 onFailureRate={(rate) => run(() => api.setFailureRate(rate).then(() => undefined))}
                 onReset={() => run(async () => { await api.reset(); setSelectedId(null); setMessage(null); })}
@@ -165,7 +168,7 @@ export function App() {
             <header className="page-head">
               <div>
                 <h1>Event log</h1>
-                <p className="lede">The newest 50 events. Select one to see its webhook, task and every delivery attempt.</p>
+                <p className="lede">The newest 50 events from GitHub. Select one to see the original data, the task it became and every delivery attempt.</p>
               </div>
             </header>
             <StatusFilter value={filter} onChange={setFilter} snapshot={snapshot} />

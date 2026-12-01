@@ -16,6 +16,12 @@ I built this because most of my day-to-day work is integrations (HubSpot, Busine
 6. Click **Forged signature**. The webhook is rejected with a 401 before anything is stored.
 7. Click any row to see the original GitHub data, the task it became and every delivery attempt.
 
+## Three things worth a look
+
+1. **The pipeline map** on the dashboard: every dot is a real event, replayed through the stages.
+2. **The rule editor with dry run** (Rules page): change the routing rules and see exactly which of the last 50 real events would be handled differently, before you publish.
+3. **Chaos scenarios with incident reports** (Chaos page): break the task tool on purpose and get a report showing how it recovered, with 0 duplicate tasks and 0 lost.
+
 ### The pipeline map
 
 The dashboard draws the pipeline (GitHub → Verify → Dedupe → Route → Deliver → Task tool) and every dot on it is a real event. Each time the dashboard refreshes, it compares the new state with the previous one and replays what happened to each event along the edges:
@@ -25,6 +31,22 @@ The dashboard draws the pipeline (GitHub → Verify → Dedupe → Route → Del
 - Failed deliveries drop into the **Retry loop** and wait there with a ring that empties until their next try. When they run out of tries they move to **Dead letter**.
 
 It lays out horizontally on wide screens and vertically on phones (it measures its own width with `ResizeObserver`). The animation loop only runs while something is moving, and with reduced motion turned on it shows the counts without animating. Source: [`src/PipelineMap.tsx`](src/PipelineMap.tsx).
+
+### The rule editor
+
+Routing rules are data stored in the Durable Object, not code. Each rule has a WHEN (type, author, draft state, label keywords, title keywords, repos) and a THEN (create a task with a priority and due date, or skip with a reason). They run top to bottom and the first match decides.
+
+The editor keeps your changes as a draft. On every edit, the draft runs against the last 50 real events, **in the browser, with the same rule engine module the server uses** ([`worker/lib/rules.ts`](worker/lib/rules.ts)), so the preview can't drift from production. You see how many events each rule decides, and every event whose outcome would change (task → skipped, new priority, and so on) before you publish. Published rules are validated again on the server, and conditions are keyword lists rather than regular expressions, so nobody can publish a regex that hangs the Worker.
+
+### Chaos scenarios and incident reports
+
+| Scenario | What happens | What the report proves |
+| --- | --- | --- |
+| **Task tool outage** | 20 s of 503s while the 12 most recent tasks are re-synced through it | Backoff recovers on its own, and every event keeps its original task ID |
+| **Rate-limit storm** | 20 s of 429s, same re-sync | Jittered retries spread out instead of hammering the API |
+| **Webhook attack** | 10 webhooks with guessed secrets, then 10 correctly signed replays | Forged requests never reach storage, and replays create no tasks |
+
+Re-syncing after an outage is a real operation. The report compares each event's task ID before and after: a correct pipeline ends with the same IDs it started with. The idempotency key makes that possible, and the report checks it rather than assuming it. Each report has the impact (affected, failed attempts, time to recover after the fault, duplicate tasks, lost, dead-lettered) and a timeline. The fault is injected before the task tool's idempotency check, because a server that's down can't look anything up.
 
 ## How it works
 
@@ -46,8 +68,8 @@ flowchart LR
 | **Untrusted input** | Payloads are parsed field by field, strings are length-capped, and only `https://github.com/` links are kept. | [`worker/lib/github.ts`](worker/lib/github.ts) |
 | **Duplicates** | Polled items and webhooks map to the same id (`gh_<GitHub id>`). Whichever arrives first wins, and overlapping poll windows are absorbed. | [`worker/hub.ts`](worker/hub.ts) |
 | **Exactly one task** | The event id is sent as an idempotency key. If a create succeeds but the response is lost, the retry gets the original task back. | [`worker/lib/mock-tasks-api.ts`](worker/lib/mock-tasks-api.ts) |
-| **Retries** | Exponential backoff with full jitter (2 s, 4 s, 8 s… capped at 30 s). Only 408, 429, 5xx and timeouts are retried. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
-| **Dead letters** | After 5 failed attempts the event is parked and shown in red. A person can retry it from the UI, and its history is kept. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
+| **Retries** | Exponential backoff with full jitter (2 s, 4 s, 8 s… capped at 30 s, up to 8 attempts). Only 408, 429, 5xx and timeouts are retried. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
+| **Dead letters** | After 8 failed attempts the event is parked and shown in red. A person can retry it from the UI, and its history is kept. | [`worker/lib/delivery.ts`](worker/lib/delivery.ts) |
 | **Rate limits** | GitHub's remaining quota is read on every poll. On a 403 or 429 the poller waits until GitHub's reset time. | [`worker/hub.ts`](worker/hub.ts) |
 | **Scheduling** | No cron. One Durable Object alarm wakes the pipeline for whichever comes first, the next retry or the next poll. | [`worker/hub.ts`](worker/hub.ts) |
 

@@ -1,6 +1,6 @@
 import type { EventStatus } from "./types";
 
-export const MAX_ATTEMPTS = 5;
+export const MAX_ATTEMPTS = 8;
 const BASE_DELAY_MS = 2_000;
 const MAX_DELAY_MS = 30_000;
 

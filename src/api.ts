@@ -1,4 +1,5 @@
-import type { HubSnapshot } from "../worker/lib/types";
+import type { Rule } from "../worker/lib/rules";
+import type { HubSnapshot, ScenarioKind } from "../worker/lib/types";
 
 export type SimulateKind = "duplicate" | "bad-signature";
 
@@ -26,6 +27,9 @@ export const api = {
   },
   simulate: (kind: SimulateKind, replayId?: string) => post<SimulateResult>("/api/simulate", { kind, replayId }),
   poll: () => post<{ result: string }>("/api/poll"),
+  setRules: (rules: Rule[]) => post<{ ok: boolean; rules: Rule[] }>("/api/rules", { rules }),
+  resetRules: () => post<{ ok: boolean }>("/api/rules/reset"),
+  runScenario: (kind: ScenarioKind) => post<{ ok: boolean }>("/api/scenarios", { kind }),
   retry: (id: string) => post<{ ok: boolean }>(`/api/events/${encodeURIComponent(id)}/retry`),
   setFailureRate: (failureRate: number) => post<{ ok: boolean }>("/api/settings", { failureRate }),
   reset: () => post<{ ok: boolean }>("/api/reset"),

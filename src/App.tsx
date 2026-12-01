@@ -4,17 +4,21 @@ import { About } from "./About";
 import { api, type SimulateKind } from "./api";
 import { Controls, EventTable, HealthPill, Icon, Kpis, StatusFilter, type Message } from "./components";
 import { PipelineMap } from "./PipelineMap";
+import { IncidentsPage } from "./IncidentsPage";
+import { RulesPage } from "./RulesPage";
 import { EventDetail } from "./EventDetail";
 import type { EventStatus } from "../worker/lib/types";
 
 const POLL_MS = 1500;
 export const REPO_URL = "https://github.com/owendeguzman/syncline";
 
-type Route = "dashboard" | "events" | "about";
+type Route = "dashboard" | "events" | "rules" | "incidents" | "about";
 
 const ROUTES: Array<{ id: Route; label: string; icon: Parameters<typeof Icon>[0]["name"] }> = [
   { id: "dashboard", label: "Dashboard", icon: "grid" },
   { id: "events", label: "Event log", icon: "list" },
+  { id: "rules", label: "Rules", icon: "rules" },
+  { id: "incidents", label: "Chaos", icon: "bolt" },
   { id: "about", label: "How it works", icon: "info" },
 ];
 
@@ -67,6 +71,13 @@ export function App() {
     };
   }, [refresh]);
 
+  // Toasts disappear after a few seconds.
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(null), 5000);
+    return () => clearTimeout(t);
+  }, [message]);
+
   // New page: scroll the content area back to the top and name the page in the tab title.
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
@@ -94,6 +105,7 @@ export function App() {
     });
 
   const selected = snapshot?.events.find((e) => e.id === selectedId) ?? null;
+  const running = snapshot?.incidents.find((i) => i.status !== "resolved");
   const toggle = (id: string) => setSelectedId((current) => (current === id ? null : id));
   const filtered = snapshot?.events.filter((e) => filter === "all" || e.status === filter || (filter === "retrying" && e.status === "pending"));
 
@@ -115,6 +127,7 @@ export function App() {
             <a key={r.id} href={`#/${r.id === "dashboard" ? "" : r.id}`} className="nav-link" aria-current={route === r.id ? "page" : undefined}>
               <Icon name={r.icon} />
               <span>{r.label}</span>
+              {r.id === "incidents" && running && <span className="nav-live" aria-label="Scenario running" />}
               {r.id === "events" && snapshot && snapshot.stats.dead > 0 && (
                 <span className="nav-count" aria-label={`${snapshot.stats.dead} dead-lettered`}>{snapshot.stats.dead}</span>
               )}
@@ -129,6 +142,19 @@ export function App() {
 
       <main id="main" ref={main} className={`main main-${route}`} tabIndex={-1}>
         {loadError && <p className="banner" role="alert">{loadError}. Retrying…</p>}
+
+        {running && route !== "incidents" && (
+          <a className="incident-banner" href="#/incidents">
+            <span className="pulse" aria-hidden="true" />
+            <strong>{running.title}</strong>
+            <span>
+              {running.status === "fault"
+                ? `fault active, ${Math.max(0, Math.ceil(((running.faultUntil ?? now) - now) / 1000))} s left`
+                : `recovering: ${running.progress.delivered} of ${running.affected} back`}
+            </span>
+            <span className="banner-link">View incident →</span>
+          </a>
+        )}
 
         {route === "dashboard" && (
           <>
@@ -180,8 +206,23 @@ export function App() {
           </>
         )}
 
+        {route === "rules" && (
+          <RulesPage snapshot={snapshot} onSelectEvent={toggle}
+            onPublished={(text) => { setMessage({ text, tone: "ok" }); refresh(); }} />
+        )}
+
+        {route === "incidents" && (
+          <IncidentsPage snapshot={snapshot} now={now} busy={busy}
+            onRun={(kind) => run(async () => { await api.runScenario(kind); })} />
+        )}
+
         {route === "about" && <About />}
       </main>
+
+      {/* Off the dashboard, action results show as a toast (the dashboard has its own result line). */}
+      {message && route !== "dashboard" && (
+        <p key={message.text} className={`toast result-${message.tone}`} role="status">{message.text}</p>
+      )}
 
       <nav className="tabbar" aria-label="Pages">
         {ROUTES.map((r) => (

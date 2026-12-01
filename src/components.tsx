@@ -17,6 +17,11 @@ const PATHS = {
   code: "M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14",
   sync: "M5 9h12l-3-3M19 15H7l3 3",
   close: "M6 6l12 12M18 6L6 18",
+  rules: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4",
+  bolt: "M13 3L5 14h6l-1 7 8-11h-6l1-7z",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12",
 } as const;
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

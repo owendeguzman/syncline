@@ -2,9 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 import { nextState } from "./lib/delivery";
 import { buildSearchUrl, fromSearchItem, WATCHED_REPOS } from "./lib/github";
 import { percentile, perMinute, successRate } from "./lib/kpis";
-import { mapEventToTask } from "./lib/mapping";
-import { createTask, type TaskStore } from "./lib/mock-tasks-api";
-import type { Attempt, EventRecord, EventStatus, Health, HubSnapshot, InboundEvent, TaskPayload } from "./lib/types";
+import { createTask, type Fault, type TaskStore } from "./lib/mock-tasks-api";
+import { DEFAULT_RULES, route, type Rule } from "./lib/rules";
+import type { Attempt, EventRecord, EventStatus, Health, HubSnapshot, InboundEvent, Incident, IncidentReport, TaskPayload } from "./lib/types";
 
 const KEEP_EVENTS = 200;
 const DEFAULT_FAILURE_RATE = 0.3;
@@ -14,6 +14,15 @@ const VIEWER_WINDOW_MS = 3 * 60_000;
 /** Search results lag a little behind reality, so each poll looks back over this much of the previous window. */
 const POLL_OVERLAP_MS = 2 * 60_000;
 const FIRST_POLL_LOOKBACK_MS = 2 * 60 * 60_000;
+/** Chaos scenarios: how long the fault lasts, and how many recent events are re-synced through it. */
+const FAULT_MS = 20_000;
+const REPLAY_EVENTS = 12;
+
+const SCENARIO_TITLE = {
+  outage: "Task tool outage",
+  ratelimit: "Rate-limit storm",
+  attack: "Webhook attack",
+} as const;
 
 type Row = Record<string, SqlStorageValue>;
 export type IngestResult = "accepted" | "duplicate" | "skipped";
@@ -45,6 +54,11 @@ export class SyncHub extends DurableObject<Env> {
         idem_key TEXT PRIMARY KEY, id TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS incidents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, started_at INTEGER NOT NULL,
+        fault_until INTEGER, fault_ended INTEGER NOT NULL DEFAULT 0, resolved_at INTEGER,
+        affected TEXT NOT NULL, original_tasks TEXT NOT NULL, report TEXT
+      );
     `);
   }
 
@@ -55,6 +69,187 @@ export class SyncHub extends DurableObject<Env> {
     const result = this.store(event, { countDuplicate: true });
     await this.scheduleAlarm();
     return { result };
+  }
+
+  // ---------- Routing rules ----------
+
+  async setRules(rules: Rule[]): Promise<void> {
+    this.setMeta("rules", JSON.stringify(rules));
+  }
+
+  async resetRules(): Promise<void> {
+    this.sql.exec("DELETE FROM meta WHERE key = 'rules'");
+  }
+
+  private rules(): Rule[] {
+    const stored = this.getMeta("rules");
+    return stored ? (JSON.parse(stored) as Rule[]) : DEFAULT_RULES;
+  }
+
+  // ---------- Chaos scenarios ----------
+
+  /**
+   * Break the task tool for 20 seconds and re-sync the most recent delivered events through it.
+   * Re-syncing is a real operation (after an outage you replay to be sure nothing was missed), and because
+   * every delivery carries its idempotency key, a correct pipeline ends with the same task ids it started with.
+   */
+  async startScenario(kind: "outage" | "ratelimit"): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (this.openIncident()) return { ok: false, error: "A scenario is already running." };
+    const picked = this.sql
+      .exec("SELECT id, task_id FROM events WHERE status = 'delivered' ORDER BY received_at DESC, rowid DESC LIMIT ?", REPLAY_EVENTS)
+      .toArray();
+    if (picked.length < 3) return { ok: false, error: "Wait until a few tasks have been delivered, then try again." };
+
+    const now = Date.now();
+    const original = Object.fromEntries(picked.map((r) => [String(r.id), String(r.task_id)]));
+    this.sql.exec(
+      "INSERT INTO incidents (kind, started_at, fault_until, affected, original_tasks) VALUES (?, ?, ?, ?, ?)",
+      kind, now, now + FAULT_MS, JSON.stringify(Object.keys(original)), JSON.stringify(original),
+    );
+    for (const id of Object.keys(original)) {
+      this.sql.exec("UPDATE events SET status = 'pending', attempts = 0, next_attempt_at = NULL WHERE id = ?", id);
+      this.deliver(id);
+    }
+    await this.scheduleAlarm();
+    return { ok: true };
+  }
+
+  /** The webhook attack runs in the Worker (it needs the secret). This files its report. */
+  async recordAttack(result: { startedAt: number; rejected: number; duplicates: number; stored: number }): Promise<void> {
+    const now = Date.now();
+    const report: IncidentReport = {
+      affected: result.rejected + result.duplicates,
+      failedAttempts: 0, maxAttempts: 0, delivered: 0, deadLettered: 0, lost: 0, sameTaskId: 0,
+      duplicateTasks: 0, recoverMs: 0, durationMs: now - result.startedAt,
+      rejected: result.rejected, duplicatesAbsorbed: result.duplicates, storedFromAttack: result.stored,
+      timeline: [
+        { at: result.startedAt, text: `Attack began: ${result.rejected} forged and ${result.duplicates} replayed webhooks`, tone: "bad" },
+        { at: result.startedAt, text: `${result.rejected} forged webhooks rejected with 401 before touching storage`, tone: "ok" },
+        { at: now, text: `${result.duplicates} replays acknowledged with 200 and ignored. No second tasks`, tone: "ok" },
+        { at: now, text: `Resolved. ${result.stored} attack requests stored`, tone: result.stored ? "bad" : "ok" },
+      ],
+    };
+    this.sql.exec(
+      "INSERT INTO incidents (kind, started_at, fault_until, fault_ended, resolved_at, affected, original_tasks, report) VALUES ('attack', ?, NULL, 1, ?, '[]', '{}', ?)",
+      result.startedAt, now, JSON.stringify(report),
+    );
+    this.pruneIncidents();
+  }
+
+  private openIncident(): Row | undefined {
+    return this.sql.exec("SELECT * FROM incidents WHERE resolved_at IS NULL ORDER BY id DESC LIMIT 1").toArray()[0];
+  }
+
+  /** The fault a running scenario is injecting right now, if any. */
+  private activeFault(now: number): Fault {
+    const open = this.openIncident();
+    if (!open || Number(open.fault_ended) === 1 || open.fault_until === null || now >= Number(open.fault_until)) return null;
+    return open.kind as Fault;
+  }
+
+  /** Move a running scenario along: end the fault when its time is up, and write the report once everything recovered. */
+  private checkIncidents(now: number): void {
+    const open = this.openIncident();
+    if (!open) return;
+    if (Number(open.fault_ended) === 0 && open.fault_until !== null && now >= Number(open.fault_until)) {
+      this.sql.exec("UPDATE incidents SET fault_ended = 1 WHERE id = ?", open.id);
+      open.fault_ended = 1;
+    }
+    if (Number(open.fault_ended) !== 1) return;
+
+    const ids = JSON.parse(String(open.affected)) as string[];
+    const marks = ids.map(() => "?").join(",");
+    const unfinished = Number(
+      this.sql.exec(`SELECT COUNT(*) AS c FROM events WHERE id IN (${marks}) AND status IN ('pending', 'retrying')`, ...ids).one().c,
+    );
+    if (unfinished > 0) return;
+
+    const report = this.buildReport(open, now);
+    this.sql.exec("UPDATE incidents SET resolved_at = ?, report = ? WHERE id = ?", now, JSON.stringify(report), open.id);
+    this.pruneIncidents();
+  }
+
+  private buildReport(incident: Row, now: number): IncidentReport {
+    const ids = JSON.parse(String(incident.affected)) as string[];
+    const original = JSON.parse(String(incident.original_tasks)) as Record<string, string>;
+    const started = Number(incident.started_at);
+    const faultUntil = Number(incident.fault_until);
+    const marks = ids.map(() => "?").join(",");
+
+    const events = this.sql.exec(`SELECT id, status, task_id FROM events WHERE id IN (${marks})`, ...ids).toArray();
+    const attempts = this.sql
+      .exec(`SELECT event_id, at, ok FROM attempts WHERE event_id IN (${marks}) AND at >= ? ORDER BY at`, ...ids, started)
+      .toArray()
+      .map((a) => ({ id: String(a.event_id), at: Number(a.at), ok: a.ok === 1 }));
+
+    const delivered = events.filter((e) => e.status === "delivered");
+    const sameTaskId = delivered.filter((e) => original[String(e.id)] === String(e.task_id)).length;
+    const dead = events.filter((e) => e.status === "dead").length;
+    const perEvent = new Map<string, number>();
+    for (const a of attempts) perEvent.set(a.id, (perEvent.get(a.id) ?? 0) + 1);
+    const firstFail = attempts.find((a) => !a.ok);
+    const firstOkAfter = attempts.find((a) => a.ok && a.at >= faultUntil);
+    const lastOk = [...attempts].reverse().find((a) => a.ok);
+    const label = SCENARIO_TITLE[incident.kind as "outage" | "ratelimit"];
+
+    const timeline: IncidentReport["timeline"] = [
+      { at: started, text: `${label} began. Re-syncing the ${ids.length} most recent tasks through it`, tone: "bad" },
+    ];
+    if (firstFail) timeline.push({ at: firstFail.at, text: `Deliveries failing (${incident.kind === "outage" ? "503" : "429"}). Retries scheduled with backoff`, tone: "warn" });
+    timeline.push({ at: faultUntil, text: "Task tool healthy again", tone: "ok" });
+    if (firstOkAfter) timeline.push({ at: firstOkAfter.at, text: "First retry succeeded", tone: "ok" });
+    if (lastOk && delivered.length) timeline.push({ at: lastOk.at, text: `All ${delivered.length} delivered events have their original task`, tone: "ok" });
+    if (dead) timeline.push({ at: now, text: `${dead} ran out of retries and were dead-lettered. They need a person`, tone: "bad" });
+    timeline.push({ at: now, text: "Resolved", tone: dead ? "warn" : "ok" });
+
+    return {
+      affected: ids.length,
+      failedAttempts: attempts.filter((a) => !a.ok).length,
+      maxAttempts: Math.max(0, ...perEvent.values()),
+      delivered: delivered.length,
+      deadLettered: dead,
+      lost: ids.length - delivered.length - dead,
+      sameTaskId,
+      duplicateTasks: delivered.length - sameTaskId,
+      recoverMs: lastOk ? Math.max(0, lastOk.at - faultUntil) : null,
+      durationMs: now - started,
+      timeline,
+    };
+  }
+
+  private pruneIncidents(): void {
+    this.sql.exec("DELETE FROM incidents WHERE id NOT IN (SELECT id FROM incidents ORDER BY id DESC LIMIT 10)");
+  }
+
+  private incidentsForSnapshot(): Incident[] {
+    return this.sql
+      .exec("SELECT * FROM incidents ORDER BY id DESC LIMIT 10")
+      .toArray()
+      .map((row) => {
+        const ids = JSON.parse(String(row.affected)) as string[];
+        const progress = { delivered: 0, retrying: 0, dead: 0 };
+        if (ids.length) {
+          const marks = ids.map(() => "?").join(",");
+          for (const e of this.sql.exec(`SELECT status FROM events WHERE id IN (${marks})`, ...ids).toArray()) {
+            if (e.status === "delivered") progress.delivered++;
+            else if (e.status === "dead") progress.dead++;
+            else progress.retrying++;
+          }
+        }
+        const resolved = row.resolved_at !== null;
+        return {
+          id: Number(row.id),
+          kind: row.kind as Incident["kind"],
+          title: SCENARIO_TITLE[row.kind as Incident["kind"]],
+          startedAt: Number(row.started_at),
+          faultUntil: row.fault_until === null ? null : Number(row.fault_until),
+          resolvedAt: resolved ? Number(row.resolved_at) : null,
+          status: resolved ? "resolved" : Number(row.fault_ended) === 1 ? "recovering" : "fault",
+          affected: ids.length || (row.report ? (JSON.parse(String(row.report)) as IncidentReport).affected : 0),
+          progress,
+          report: row.report === null ? null : (JSON.parse(String(row.report)) as IncidentReport),
+        };
+      });
   }
 
   /** Count a webhook that failed its signature check. It never reaches the inbox, only this counter. */
@@ -87,8 +282,10 @@ export class SyncHub extends DurableObject<Env> {
 
   async reset(): Promise<void> {
     const rate = this.getMeta("failure_rate");
-    this.sql.exec("DELETE FROM events; DELETE FROM attempts; DELETE FROM tasks; DELETE FROM meta;");
+    const rules = this.getMeta("rules");
+    this.sql.exec("DELETE FROM events; DELETE FROM attempts; DELETE FROM tasks; DELETE FROM meta; DELETE FROM incidents;");
     if (rate !== null) this.setMeta("failure_rate", rate);
+    if (rules !== null) this.setMeta("rules", rules);
     // Start over with a fresh look-back, straight away.
     this.setMeta("last_viewed_at", String(Date.now()));
     this.setMeta("next_poll_at", String(Date.now()));
@@ -98,6 +295,7 @@ export class SyncHub extends DurableObject<Env> {
   async snapshot(): Promise<HubSnapshot> {
     const now = Date.now();
     await this.noteViewer(now);
+    this.checkIncidents(now);
 
     const events = this.sql
       .exec("SELECT * FROM events ORDER BY received_at DESC, rowid DESC LIMIT 50")
@@ -115,11 +313,13 @@ export class SyncHub extends DurableObject<Env> {
     const recentRate = successRate(attempts, now - 15 * 60_000, now + 1);
     const previousRate = successRate(attempts, now - 30 * 60_000, now - 15 * 60_000);
 
-    // Time to task for every event delivered in the last hour, and when each task was created.
+    // Time to task for every task created in the last hour. Only the first success counts:
+    // a re-sync that finds the existing task didn't create one.
     const deliveries = this.sql
       .exec(
         `SELECT a.at AS at, a.at + a.duration_ms - e.received_at AS ms FROM events e
-         JOIN attempts a ON a.event_id = e.id AND a.ok = 1 WHERE a.at > ?`,
+         JOIN attempts a ON a.event_id = e.id AND a.ok = 1
+         WHERE a.at > ? AND a.n = (SELECT MIN(n) FROM attempts WHERE event_id = e.id AND ok = 1)`,
         hourAgo,
       )
       .toArray()
@@ -164,6 +364,8 @@ export class SyncHub extends DurableObject<Env> {
         ok: this.getMeta("poll_ok") !== "0",
         rateLimitRemaining: num("rate_remaining"),
       },
+      rules: this.rules(),
+      incidents: this.incidentsForSnapshot(),
       events,
       serverTime: now,
     };
@@ -177,6 +379,7 @@ export class SyncHub extends DurableObject<Env> {
       .exec("SELECT id FROM events WHERE status = 'retrying' AND next_attempt_at <= ?", now)
       .toArray();
     for (const row of due) this.deliver(String(row.id));
+    this.checkIncidents(now);
 
     const nextPoll = Number(this.getMeta("next_poll_at") ?? 0);
     if (this.hasViewer(now) && nextPoll <= now) await this.poll();
@@ -190,6 +393,9 @@ export class SyncHub extends DurableObject<Env> {
     const retry = this.sql.exec("SELECT MIN(next_attempt_at) AS t FROM events WHERE status = 'retrying'").one().t;
     if (retry !== null) times.push(Number(retry));
     if (this.hasViewer(Date.now())) times.push(Number(this.getMeta("next_poll_at") ?? Date.now()));
+    // Wake up when a scenario's fault is due to end.
+    const open = this.openIncident();
+    if (open && Number(open.fault_ended) === 0 && open.fault_until !== null) times.push(Number(open.fault_until));
 
     if (times.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...times));
@@ -277,7 +483,7 @@ export class SyncHub extends DurableObject<Env> {
       return "duplicate";
     }
 
-    const mapped = mapEventToTask(event);
+    const mapped = route(event, this.rules());
     const task = "task" in mapped ? mapped.task : null;
     this.sql.exec(
       "INSERT INTO events (id, type, received_at, status, payload, task, last_error) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -297,7 +503,7 @@ export class SyncHub extends DurableObject<Env> {
     const now = Date.now();
 
     // The event id doubles as the idempotency key, so a retry can never create a second task.
-    const response = createTask(this.taskStore(), task, id, this.failureRate(), now);
+    const response = createTask(this.taskStore(), task, id, this.failureRate(), now, Math.random, this.activeFault(now));
     const ok = response.statusCode >= 200 && response.statusCode < 300;
     const state = nextState(Number(row.attempts), { ok, statusCode: response.statusCode }, now);
     // The task tool runs in-process, so its latency is simulated rather than measured.

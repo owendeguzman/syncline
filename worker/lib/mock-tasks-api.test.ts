@@ -24,9 +24,16 @@ describe("mock task API", () => {
   it("is idempotent: the same key never creates a second task", () => {
     const store = memoryStore();
     const first = createTask(store, task, "evt_1", 0, 0);
-    // Even at a 100% failure rate the original task comes back, as a real idempotent API would do.
-    const second = createTask(store, task, "evt_1", 1, 0);
+    const second = createTask(store, task, "evt_1", 0, 0);
     expect(second).toEqual({ statusCode: 200, taskId: first.taskId, error: null });
+    expect(store.size()).toBe(1);
+  });
+
+  it("fails during an outage or rate-limit storm, even for a task that exists", () => {
+    const store = memoryStore();
+    createTask(store, task, "evt_1", 0, 0);
+    expect(createTask(store, task, "evt_1", 0, 0, Math.random, "outage").statusCode).toBe(503);
+    expect(createTask(store, task, "evt_1", 0, 0, Math.random, "ratelimit").statusCode).toBe(429);
     expect(store.size()).toBe(1);
   });
 

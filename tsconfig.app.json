@@ -12,5 +12,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src", "worker/lib/types.ts"]
+  "include": ["src", "worker/lib/types.ts", "worker/lib/rules.ts"]
 }

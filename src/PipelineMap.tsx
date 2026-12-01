@@ -228,9 +228,9 @@ export function PipelineMap({ snapshot, now, onSelect }: Props) {
   return (
     <section className="card pipeline-card" aria-labelledby="map-title">
       <div className="panel-head">
-        <h2 id="map-title">Pipeline</h2>
+        <h2 id="map-title">Where every event goes</h2>
         <p className="map-legend" aria-hidden="true">
-          <span><i className="dot-flow" /> in flight</span>
+          <span><i className="dot-flow" /> moving</span>
           <span><i className="dot-ok" /> task created</span>
           <span><i className="dot-warn" /> retrying</span>
           <span><i className="dot-bad" /> rejected or dead</span>
@@ -254,7 +254,7 @@ export function PipelineMap({ snapshot, now, onSelect }: Props) {
             const pos = positionAt(layout, p, t);
             if (!pos) return null;
             return (
-              <circle key={p.key} className={`dot dot-${pos.tone}`} cx={pos.pt.x} cy={pos.pt.y} r={7} opacity={pos.opacity}>
+              <circle key={p.key} className={`dot dot-${pos.tone}`} cx={pos.pt.x} cy={pos.pt.y} r={6} opacity={pos.opacity}>
                 <title>{p.title}</title>
               </circle>
             );
@@ -265,7 +265,7 @@ export function PipelineMap({ snapshot, now, onSelect }: Props) {
             const count = counts[n];
             return (
               <g key={n} className={`node ${main ? "node-main" : `node-side node-${n}`}${n === "dead" && count ? " node-alert" : ""}`}>
-                <rect x={x - nodeW / 2} y={y - nodeH / 2} width={nodeW} height={nodeH} rx={main ? 10 : 20} />
+                <rect x={x - nodeW / 2} y={y - nodeH / 2} width={nodeW} height={nodeH} rx={main ? 2 : 0} />
                 <text x={x} y={y + 1} dominantBaseline="middle" textAnchor="middle">
                   {NODE_LABEL[n]}{count !== undefined && !main ? ` ${count}` : ""}
                 </text>

@@ -46,18 +46,20 @@ export function IncidentsPage({ snapshot, now, busy, onRun }: Props) {
         </div>
       </header>
 
-      <section className="scenarios" aria-label="Scenarios">
+      <ol className="scenario-list" aria-label="Scenarios">
         {SCENARIOS.map((s) => (
-          <div key={s.kind} className="card scenario">
-            <h2>{s.title}</h2>
-            <p>{s.body}</p>
-            <p className="proves"><strong>Shows:</strong> {s.proves}</p>
-            <button onClick={() => onRun(s.kind)} disabled={busy || Boolean(running)}>
-              {running?.kind === s.kind ? "Running…" : "Run scenario"}
+          <li key={s.kind} className="scenario-row">
+            <div className="scenario-what">
+              <h2>{s.title}</h2>
+              <p>{s.body}</p>
+            </div>
+            <p className="scenario-proves">{s.proves}</p>
+            <button className="secondary" onClick={() => onRun(s.kind)} disabled={busy || Boolean(running)}>
+              {running?.kind === s.kind ? "Running…" : "Run"}
             </button>
-          </div>
+          </li>
         ))}
-      </section>
+      </ol>
 
       {running && <LiveIncident incident={running} now={now} />}
 
@@ -80,7 +82,7 @@ function LiveIncident({ incident, now }: { incident: Incident; now: number }) {
   return (
     <section className="card live-incident" aria-live="polite">
       <div className="live-head">
-        <span className="pulse" aria-hidden="true" />
+        <span className="marker marker-bad" aria-hidden="true" />
         <h2>{incident.title}</h2>
         <span className={`badge ${incident.status === "fault" ? "badge-dead" : "badge-retrying"}`}>
           {incident.status === "fault" ? `Fault active · ${left} s left` : "Recovering"}

@@ -15,7 +15,7 @@ export const REPO_URL = "https://github.com/owendeguzman/syncline";
 type Route = "dashboard" | "events" | "rules" | "incidents" | "about";
 
 const ROUTES: Array<{ id: Route; label: string; icon: Parameters<typeof Icon>[0]["name"] }> = [
-  { id: "dashboard", label: "Dashboard", icon: "grid" },
+  { id: "dashboard", label: "Pipeline", icon: "grid" },
   { id: "events", label: "Event log", icon: "list" },
   { id: "rules", label: "Rules", icon: "rules" },
   { id: "incidents", label: "Chaos", icon: "bolt" },
@@ -115,10 +115,15 @@ export function App() {
 
       <aside className="sidebar" aria-label="Main">
         <a className="brand" href="#/">
-          <span className="brand-mark" aria-hidden="true"><Icon name="sync" /></span>
+          <svg className="brand-mark" viewBox="0 0 28 20" aria-hidden="true">
+            {/* A main line with a branch: the pipeline and the side exits on the map. */}
+            <path d="M1 6h26" />
+            <path d="M15 6v4a4 4 0 0 0 4 4h8" />
+            <rect x="5" y="3" width="6" height="6" />
+          </svg>
           <span>
             <span className="brand-name">Syncline</span>
-            <span className="brand-sub">GitHub → tasks sync</span>
+            <span className="brand-sub">GitHub to task tool</span>
           </span>
         </a>
         <HealthPill health={snapshot?.health} />
@@ -145,7 +150,7 @@ export function App() {
 
         {running && route !== "incidents" && (
           <a className="incident-banner" href="#/incidents">
-            <span className="pulse" aria-hidden="true" />
+            <span className="marker marker-bad" aria-hidden="true" />
             <strong>{running.title}</strong>
             <span>
               {running.status === "fault"
@@ -160,8 +165,8 @@ export function App() {
           <>
             <header className="page-head">
               <div>
-                <h1>Dashboard</h1>
-                <p className="lede">Real new issues and pull requests from popular open-source repos become tasks in a flaky task tool. Break it on purpose and watch it recover.</p>
+                <h1>Live pipeline</h1>
+                <p className="lede">New issues and pull requests from {snapshot?.source.repos.length ?? 12} public GitHub repos, routed into a task tool that fails on purpose.</p>
               </div>
             </header>
             <Kpis snapshot={snapshot} onReview={() => { setFilter("dead"); window.location.hash = "#/events"; }} />

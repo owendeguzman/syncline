@@ -25,7 +25,7 @@ export function About() {
         </div>
       </header>
 
-      <section className="card flow" aria-label="Request flow">
+      <section className="flow" aria-label="Request flow">
         <ol>
           <li><strong>GitHub</strong><span>polled every minute, or sends a signed webhook</span></li>
           <li><strong>Worker</strong><span>verifies signatures and validates the data</span></li>
@@ -34,16 +34,16 @@ export function About() {
         </ol>
       </section>
 
-      <section className="concerns" aria-label="What Syncline handles">
+      <dl className="spec" aria-label="What Syncline handles">
         {CONCERNS.map(([title, body]) => (
-          <div key={title} className="card concern">
-            <h2>{title}</h2>
-            <p>{body}</p>
+          <div key={title}>
+            <dt>{title}</dt>
+            <dd>{body}</dd>
           </div>
         ))}
-      </section>
+      </dl>
 
-      <section className="card prose">
+      <section className="prose">
         <h2>Deliberate trade-offs</h2>
         <ul>
           <li>The GitHub data is real. The task tool is simulated in-process so you can control how flaky it is. In production it becomes a <code>fetch</code> to ClickUp, Jira or Asana and nothing else changes.</li>

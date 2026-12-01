@@ -49,8 +49,9 @@ export function HealthPill({ health }: { health: Health | undefined }) {
   );
 }
 
-// ---------- KPIs ----------
-// Stat tiles: label, value, a signed change against a named period, and a sparkline where it helps.
+// ---------- KPI readout ----------
+// One lead number told as a sentence, with a real per-minute chart under it,
+// and the supporting numbers as a ruled list beside it, each with its context.
 
 export function Kpis({ snapshot, onReview }: { snapshot: HubSnapshot | null; onReview: () => void }) {
   const s = snapshot?.stats;
@@ -59,44 +60,50 @@ export function Kpis({ snapshot, onReview }: { snapshot: HubSnapshot | null; onR
   const deltaPts = rate !== null && prev !== null ? Math.round((rate - prev) * 100) : null;
 
   return (
-    <section className="kpis" aria-label="Key numbers">
-      <div className="kpi kpi-hero">
-        <p className="kpi-label">Tasks created, last hour</p>
-        <p className="kpi-value">{s ? s.tasksLastHour : "–"}</p>
+    <section className="readout" aria-label="Key numbers">
+      <div className="readout-lead">
+        <p className="lead-line">
+          <span className="lead-num">{s ? s.tasksLastHour : "–"}</span>
+          <span className="lead-text">{s?.tasksLastHour === 1 ? "task" : "tasks"} created in the last hour</span>
+        </p>
         <Sparkline values={s?.tasksPerMinute ?? []} serverTime={snapshot?.serverTime ?? Date.now()} />
       </div>
 
-      <div className="kpi">
-        <p className="kpi-label">Delivery success, 15 min</p>
-        <p className="kpi-value">{s ? formatPercent(rate) : "–"}</p>
-        <p className={`kpi-delta${deltaPts === null ? "" : deltaPts > 0 ? " up" : deltaPts < 0 ? " down" : ""}`}>
-          {deltaPts === null
-            ? "No earlier attempts to compare"
-            : deltaPts === 0
-              ? "Same as the previous 15 min"
-              : <><span aria-hidden="true">{deltaPts > 0 ? "▲" : "▼"}</span> {deltaPts > 0 ? "+" : "−"}{Math.abs(deltaPts)} pts vs previous 15 min</>}
-        </p>
-      </div>
+      <dl className="readout-list">
+        <div>
+          <dt>Delivery success, last 15 min</dt>
+          <dd>
+            <span className="num">{s ? formatPercent(rate) : "–"}</span>
+            <span className={`ctx${deltaPts === null ? "" : deltaPts > 0 ? " up" : deltaPts < 0 ? " down" : ""}`}>
+              {deltaPts === null
+                ? "nothing earlier to compare"
+                : deltaPts === 0
+                  ? "same as the 15 min before"
+                  : `${deltaPts > 0 ? "up" : "down"} ${Math.abs(deltaPts)} pts on the 15 min before`}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt>Time to task</dt>
+          <dd>
+            <span className="num">{s?.p50DeliveryMs != null ? formatDuration(s.p50DeliveryMs) : "–"}</span>
+            <span className="ctx">{s?.p95DeliveryMs != null ? `typical. 95% within ${formatDuration(s.p95DeliveryMs)}` : "no tasks in the last hour"}</span>
+          </dd>
+        </div>
+        <div className={s?.dead ? "is-alert" : undefined}>
+          <dt>Dead-lettered</dt>
+          <dd>
+            <span className="num">{s ? s.dead : "–"}</span>
+            {s?.dead ? (
+              <button className="inline-action" onClick={onReview}>Review them</button>
+            ) : (
+              <span className="ctx">nothing needs a person</span>
+            )}
+          </dd>
+        </div>
+      </dl>
 
-      <div className="kpi">
-        <p className="kpi-label">Time to task, typical</p>
-        <p className="kpi-value">{s?.p50DeliveryMs != null ? formatDuration(s.p50DeliveryMs) : "–"}</p>
-        <p className="kpi-delta">
-          {s?.p95DeliveryMs != null ? <>95% within <strong>{formatDuration(s.p95DeliveryMs)}</strong></> : "No tasks in the last hour"}
-        </p>
-      </div>
-
-      <div className={`kpi${s?.dead ? " kpi-alert" : ""}`}>
-        <p className="kpi-label">Needs attention</p>
-        <p className="kpi-value">{s ? s.dead : "–"}</p>
-        {s?.dead ? (
-          <button className="kpi-action" onClick={onReview}>Review dead letters</button>
-        ) : (
-          <p className="kpi-delta">Nothing dead-lettered</p>
-        )}
-      </div>
-
-      <p className="kpi-strip">
+      <p className="readout-strip">
         <span>In retry <strong>{s?.retrying ?? "–"}</strong></span>
         <span>Skipped by rules <strong>{s?.skipped ?? "–"}</strong></span>
         <span>Duplicates blocked <strong>{s?.duplicatesBlocked ?? "–"}</strong></span>
@@ -109,36 +116,47 @@ export function Kpis({ snapshot, onReview }: { snapshot: HubSnapshot | null; onR
 
 const minuteFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** Tasks per minute. Past minutes in a muted tone, the current minute in the accent. Hover a bar for its value. */
+/** Tasks per minute with a baseline and time axis. Past minutes muted, the current minute in the accent. */
 function Sparkline({ values, serverTime }: { values: number[]; serverTime: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = values.length || 60;
   const max = Math.max(1, ...values);
-  const w = 240;
-  const h = 40;
+  const w = 360;
+  const h = 48;
   const slot = w / n;
   const minuteOf = (i: number) => minuteFmt.format(serverTime - (n - 1 - i) * 60_000);
 
   return (
-    <div className="spark">
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img"
-        aria-label={`Tasks per minute over the last hour. Busiest minute: ${max} tasks.`}
+    <figure className="spark">
+      <svg viewBox={`0 0 ${w} ${h + 1}`} preserveAspectRatio="none" role="img"
+        aria-label={`Tasks created per minute over the last hour. Busiest minute: ${max}.`}
         onMouseLeave={() => setHover(null)}>
         {values.map((v, i) => {
-          const bh = v === 0 ? 1 : Math.max(3, (v / max) * (h - 2));
+          const bh = v === 0 ? 0 : Math.max(2, (v / max) * (h - 4));
           return (
             <g key={i} onMouseEnter={() => setHover(i)}>
               <rect className="spark-hit" x={i * slot} y={0} width={slot} height={h} />
-              <rect className={`spark-bar${i === n - 1 ? " spark-now" : ""}${hover === i ? " spark-hover" : ""}${v === 0 ? " spark-zero" : ""}`}
-                x={i * slot + 0.5} y={h - bh} width={Math.max(1, slot - 1.5)} height={bh} rx={1} />
+              {bh > 0 && (
+                <rect className={`spark-bar${i === n - 1 ? " spark-now" : ""}${hover === i ? " spark-hover" : ""}`}
+                  x={i * slot + 0.75} y={h - bh} width={Math.max(1, slot - 1.5)} height={bh} />
+              )}
             </g>
           );
         })}
+        <line className="spark-base" x1={0} x2={w} y1={h + 0.5} y2={h + 0.5} />
       </svg>
-      <p className="spark-caption" aria-live="polite">
-        {hover === null ? "Per minute, last 60 min" : `${minuteOf(hover)} · ${values[hover]} ${values[hover] === 1 ? "task" : "tasks"}`}
-      </p>
-    </div>
+      <figcaption className="spark-axis" aria-live="polite">
+        {hover === null ? (
+          <>
+            <span>{minuteOf(0)}</span>
+            <span>peak {max} per minute</span>
+            <span>now</span>
+          </>
+        ) : (
+          <span className="spark-read">{minuteOf(hover)}: {values[hover]} {values[hover] === 1 ? "task" : "tasks"}</span>
+        )}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -272,7 +290,7 @@ export function EventTable({ events, loaded, selectedId, now, onSelect, compact 
                   <span className="title-text">{event.payload.data.title}</span>
                   <span className="visually-hidden">. Show details</span>
                 </button>
-                <span className="repo mono">{event.payload.data.repo}#{event.payload.data.number}</span>
+                <span className="repo">{event.payload.data.repo}#{event.payload.data.number}</span>
               </td>
               <td><span className={`badge badge-${event.status}`}>{STATUS_LABEL[event.status]}</span></td>
               <td className="num mono col-attempts">{event.status === "skipped" ? "–" : event.history.length}</td>

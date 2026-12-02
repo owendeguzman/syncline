@@ -266,7 +266,7 @@ export class SyncHub extends DurableObject<Env> {
    * restart polling, and put the demo controls back to their defaults.
    *
    * Why restore defaults: the public demo has no login, so anyone can set the failure rate to 100% or
-   * publish a rule that skips everything. Without this, the next visitor (say, a recruiter) would find
+   * publish a rule that skips everything. Without this, the next visitor would find
    * a demo that looks broken. People actively playing keep their changes; a new visit starts clean.
    */
   private async noteViewer(now: number): Promise<void> {

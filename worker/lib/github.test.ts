@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSearchUrl, fromSearchItem, fromWebhook, toWebhook } from "./github";
+import { buildSearchUrl, EVENT_ID, fromSearchItem, fromWebhook, toWebhook } from "./github";
 
 const searchItem = {
   id: 6722134787,
@@ -77,5 +77,12 @@ describe("GitHub webhooks", () => {
     const { body } = toWebhook(event);
     expect(fromWebhook("pull_request", { ...(body as object), action: "closed" })).toBeNull();
     expect(fromWebhook("push", body)).toBeNull();
+  });
+});
+
+describe("EVENT_ID", () => {
+  it("accepts the ids Syncline stores and refuses anything else", () => {
+    expect(EVENT_ID.test("gh_123456789")).toBe(true);
+    for (const bad of ["gh_", "gh_12a", "%E0%A4%A", "gh_1%2F", "../gh_1", "x".repeat(50)]) expect(EVENT_ID.test(bad)).toBe(false);
   });
 });

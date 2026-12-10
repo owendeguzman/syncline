@@ -40,6 +40,7 @@ export function Sidebar({ route, snapshot }: { route: Route; snapshot: HubSnapsh
 
       <div className="sidebar-foot">
         <a className="nav-link" href={REPO_URL}><Icon name="code" /><span>Source code</span></a>
+        <a className="nav-link" href="/privacy"><Icon name="shield" /><span>Privacy</span></a>
         <p>Built by Owen De Guzman</p>
       </div>
     </aside>

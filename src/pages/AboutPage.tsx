@@ -54,6 +54,8 @@ export function AboutPage() {
         </ul>
         <h2>Stack</h2>
         <p>React 19 and TypeScript, Cloudflare Workers and a SQLite-backed Durable Object, Vite, Vitest and GitHub Actions. It runs on the free plan.</p>
+        <h2>Privacy</h2>
+        <p>No cookies, no accounts. What the shared demo stores, and what GitHub and Cloudflare see, is on the <a href="/privacy">privacy page</a>.</p>
       </section>
     </article>
   );

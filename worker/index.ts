@@ -1,7 +1,8 @@
 import { handleScenario, handleSimulate } from "./demo";
 import { hub, json, readJson } from "./http";
+import { EVENT_ID } from "./lib/github";
 import { parseRules } from "./lib/rules";
-import { handleWebhook } from "./webhook";
+import { handleIncomingWebhook } from "./webhook";
 
 export { SyncHub } from "./hub/SyncHub";
 
@@ -34,7 +35,7 @@ export default {
 
     try {
       // ---- the real integration ----
-      if (method === "POST" && pathname === "/api/webhooks/github") return await handleWebhook(request, env);
+      if (method === "POST" && pathname === "/api/webhooks/github") return await handleIncomingWebhook(request, env);
 
       // ---- everything below changes the one shared pipeline ----
       // Every visitor watches the same pipeline, so one script looping "reset" would spoil the demo for
@@ -58,7 +59,9 @@ export default {
 
       const retry = pathname.match(/^\/api\/events\/([^/]+)\/retry$/);
       if (method === "POST" && retry) {
-        const ok = await hub(env).retry(decodeURIComponent(retry[1]));
+        // Ids are plain ASCII ("gh_123"), so anything else is refused here instead of being decoded.
+        if (!EVENT_ID.test(retry[1])) return json({ error: "Unknown event id" }, 400);
+        const ok = await hub(env).retry(retry[1]);
         return ok ? json({ ok }) : json({ error: "Only dead events can be retried" }, 409);
       }
 

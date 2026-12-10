@@ -26,7 +26,9 @@ export async function fetchNewEvents(since: Date, token: string | undefined, now
   try {
     res = await fetch(buildSearchUrl(WATCHED_REPOS, since), { headers });
   } catch (err) {
-    return { ok: false, message: `Couldn't reach GitHub: ${err instanceof Error ? err.message : "network error"}`, retryAt: now + POLL_EVERY_MS * 2, rateLimitRemaining: null };
+    // The poll result is shown to every visitor, so it gets a fixed message. The detail goes to the logs.
+    console.error("GitHub poll failed", err);
+    return { ok: false, message: "Couldn't reach GitHub", retryAt: now + POLL_EVERY_MS * 2, rateLimitRemaining: null };
   }
 
   const remaining = res.headers.get("x-ratelimit-remaining");

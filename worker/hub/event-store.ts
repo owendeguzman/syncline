@@ -4,6 +4,10 @@ import type { Attempt, EventRecord, EventStatus, InboundEvent, TaskPayload } fro
 
 /** The demo is public, so storage is capped at the newest events. */
 const KEEP_EVENTS = 200;
+/** Each event keeps only its latest attempts, so retrying one event again and again can't grow storage. */
+export const KEEP_ATTEMPTS = 24;
+/** Attempts older than this are dropped, whatever their event. */
+const KEEP_ATTEMPTS_MS = 7 * 24 * 60 * 60_000;
 
 type Row = Record<string, SqlStorageValue>;
 
@@ -41,7 +45,8 @@ export class EventStore {
     attempt: { at: number; ok: boolean; statusCode: number; error: string | null; durationMs: number; taskId: string | null },
     state: DeliveryState,
   ): void {
-    const n = Number(this.sql.exec("SELECT COUNT(*) AS c FROM attempts WHERE event_id = ?", id).one().c) + 1;
+    // MAX, not COUNT: old attempts get trimmed, and n must keep counting up across the event's life.
+    const n = Number(this.sql.exec("SELECT COALESCE(MAX(n), 0) AS m FROM attempts WHERE event_id = ?", id).one().m) + 1;
     this.sql.exec(
       "INSERT INTO attempts (event_id, n, at, ok, status_code, error, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id, n, attempt.at, attempt.ok ? 1 : 0, attempt.statusCode, attempt.error, attempt.durationMs,
@@ -50,11 +55,25 @@ export class EventStore {
       "UPDATE events SET status = ?, attempts = ?, next_attempt_at = ?, task_id = ?, last_error = ? WHERE id = ?",
       state.status, state.attempts, state.nextAttemptAt, attempt.taskId, attempt.error, id,
     );
+    this.trimAttempts(id);
   }
 
-  /** Put an event back in the queue with a fresh set of attempts. Its history is kept. */
+  /** Put an event back in the queue with a fresh set of attempts. Its latest KEEP_ATTEMPTS attempts are kept. */
   requeue(id: string): void {
     this.sql.exec("UPDATE events SET status = 'pending', attempts = 0, next_attempt_at = NULL WHERE id = ?", id);
+    this.trimAttempts(id);
+  }
+
+  /**
+   * A skip reason is copied from the rule into the event, and rule text is written by visitors.
+   * When the rules go back to the defaults, any reason that isn't one of `allowed` is replaced, so a
+   * visitor's text doesn't outlive their rules.
+   */
+  replaceSkipReasons(allowed: string[], replacement: string): void {
+    this.sql.exec(
+      `UPDATE events SET last_error = ? WHERE status = 'skipped' AND last_error IS NOT NULL AND last_error NOT IN (${placeholders(allowed)})`,
+      replacement, ...allowed,
+    );
   }
 
   status(id: string): EventStatus | null {
@@ -137,12 +156,21 @@ export class EventStore {
     this.sql.exec(`DELETE FROM attempts WHERE event_id IN (${old})`);
     this.sql.exec(`DELETE FROM tasks WHERE idem_key IN (${old})`);
     this.sql.exec(`DELETE FROM events WHERE id IN (${old})`);
+    this.sql.exec("DELETE FROM attempts WHERE event_id NOT IN (SELECT id FROM events) OR at < ?", Date.now() - KEEP_ATTEMPTS_MS);
+  }
+
+  private trimAttempts(id: string): void {
+    this.sql.exec(
+      "DELETE FROM attempts WHERE event_id = ? AND n <= (SELECT MAX(n) FROM attempts WHERE event_id = ?) - ?",
+      id, id, KEEP_ATTEMPTS,
+    );
   }
 
   private toRecord(row: Row): EventRecord {
     const history: Attempt[] = this.sql
-      .exec("SELECT * FROM attempts WHERE event_id = ? ORDER BY n", row.id)
+      .exec("SELECT * FROM attempts WHERE event_id = ? ORDER BY n DESC LIMIT ?", row.id, KEEP_ATTEMPTS)
       .toArray()
+      .reverse()
       .map((a) => ({
         n: Number(a.n),
         at: Number(a.at),

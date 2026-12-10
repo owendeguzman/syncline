@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="What Syncline stores, what it shares and with whom." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23141617'/><path d='M4 12h24M17 12v4a4 4 0 0 0 4 4h7' stroke='%23e7e5df' stroke-width='3' fill='none'/><rect x='7' y='8' width='8' height='8' fill='%23ff8a4c'/></svg>" />
+    <link rel="stylesheet" href="/privacy.css" />
+    <title>Privacy · Syncline</title>
+  </head>
+  <body>
+    <main>
+      <p><a class="back" href="/">Back to Syncline</a></p>
+      <h1>Privacy</h1>
+
+      <section>
+        <h2>Who runs this site</h2>
+        <p>I'm Owen De Guzman, and I run Syncline from Denmark. You can reach me at <a href="mailto:owen.j.de.guzman@gmail.com">owen.j.de.guzman@gmail.com</a>.</p>
+      </section>
+
+      <section>
+        <h2>What the site stores</h2>
+        <p>Syncline sets no cookies, has no accounts and saves nothing in your browser.</p>
+        <p>The server keeps one shared copy of the demo in a Cloudflare Durable Object, and everyone using the demo sees the same one. It holds public GitHub data from 12 public repositories: issue and pull request titles, the authors' usernames, repository names, labels and links. Only the newest 200 events are kept, with the simulated tasks and delivery attempts that belong to them, plus the last 10 incident reports.</p>
+        <p>It also stores the routing rules and the failure rate that visitors set. They aren't linked to you, but anything you save there is visible to everyone using the demo, so please don't type anything personal into a rule. They go back to the defaults once nobody has had the dashboard open for 3 minutes.</p>
+      </section>
+
+      <section>
+        <h2>What other services receive</h2>
+        <p>Cloudflare hosts the site. It handles your IP address to serve the pages and to apply per-IP rate limits to the demo's buttons. Cloudflare also keeps logs of the requests that reach the server for a short time. My code only logs errors, and those contain nothing about you.</p>
+        <p>While someone is watching, the server asks the GitHub API for new issues and pull requests about once a minute. GitHub sees Cloudflare's server making those requests, never your browser. Your browser only talks to this site, until you follow a link to GitHub.</p>
+      </section>
+
+      <section>
+        <h2>Tracking</h2>
+        <p>There's no analytics or advertising here, and nothing follows you from one visit to the next.</p>
+      </section>
+
+      <p class="updated">Last updated 10 December 2026.</p>
+    </main>
+  </body>
+</html>

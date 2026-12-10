@@ -10,6 +10,7 @@ const PATHS = {
   up: "M12 19V5M6 11l6-6 6 6",
   down: "M12 5v14M6 13l6 6 6-6",
   trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12",
+  shield: "M12 3l7 3v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

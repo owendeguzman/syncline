@@ -101,3 +101,24 @@ describe("parsing rules from the browser", () => {
     expect(parseRules({})).toBeNull();
   });
 });
+
+describe("parseRules strips characters that hide or reorder text", () => {
+  it("removes bidi overrides, isolates, zero-width marks and control characters", () => {
+    const [rule] = parseRules([
+      {
+        name: "Safe‮txt.exe⁦ rule​\u0007",
+        when: { titleIncludes: ["bu‏g", "‪‬"] },
+        then: { action: "skip", reason: "Because\u0000 ⁩\u009Fno‍" },
+      },
+    ])!;
+    expect(rule.name).toBe("Safetxt.exe rule");
+    expect(rule.when.titleIncludes).toEqual(["bug"]);
+    expect(rule.then).toEqual({ action: "skip", reason: "Because no" });
+  });
+
+  it("falls back to defaults when nothing is left after stripping", () => {
+    const [rule] = parseRules([{ name: "‮​", then: { action: "skip", reason: "⁦⁩" } }])!;
+    expect(rule.name).toBe("Rule 1");
+    expect(rule.then).toEqual({ action: "skip", reason: 'Skipped by "Rule 1".' });
+  });
+});

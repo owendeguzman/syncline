@@ -5,6 +5,18 @@ import { handleWebhook } from "./webhook";
 
 export { SyncHub } from "./hub/SyncHub";
 
+/** The buttons that wipe or shake the shared pipeline for everyone watching get a tighter limit. */
+const HEAVY_ACTIONS = new Set(["/api/reset", "/api/rules/reset", "/api/scenarios"]);
+
+/**
+ * A browser on another site can still send a POST here. Browsers add an Origin header to those, so
+ * anything with a foreign Origin is refused. Scripts send no Origin and are left to the rate limits.
+ */
+function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get("Origin");
+  return origin === null || origin === new URL(request.url).origin;
+}
+
 /**
  * The Worker: routes HTTP requests. Static files (the React app) are served by Cloudflare's asset
  * handling before this runs; only /api/* reaches this code (see run_worker_first in wrangler.jsonc).
@@ -20,6 +32,17 @@ export default {
     try {
       // ---- the real integration ----
       if (method === "POST" && pathname === "/api/webhooks/github") return await handleWebhook(request, env);
+
+      // ---- everything below changes the one shared pipeline ----
+      // Every visitor watches the same pipeline, so one script looping "reset" would spoil the demo for
+      // everyone else. Per-IP limits stop that; normal clicking never comes close.
+      if (method === "POST") {
+        if (!sameOrigin(request)) return json({ error: "Forbidden" }, 403);
+        const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+        const limiter = HEAVY_ACTIONS.has(pathname) ? env.HEAVY_LIMITER : env.ACTION_LIMITER;
+        const { success } = await limiter.limit({ key });
+        if (!success) return json({ error: "Too many requests. Wait a minute and try again." }, 429);
+      }
 
       // ---- what the dashboard reads ----
       if (method === "GET" && pathname === "/api/state") return json(await hub(env).snapshot());

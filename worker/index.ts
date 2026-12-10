@@ -1,11 +1,14 @@
 import { handleScenario, handleSimulate } from "./demo";
-import { hub, json } from "./http";
+import { hub, json, readJson } from "./http";
 import { parseRules } from "./lib/rules";
 import { handleWebhook } from "./webhook";
 
 export { SyncHub } from "./hub/SyncHub";
 
 /** The buttons that wipe or shake the shared pipeline for everyone watching get a tighter limit. */
+/** The largest dashboard request is a rule list of at most 12 rules, well under this. */
+const MAX_ACTION_BYTES = 16 * 1024;
+
 const HEAVY_ACTIONS = new Set(["/api/reset", "/api/rules/reset", "/api/scenarios"]);
 
 /**
@@ -38,6 +41,9 @@ export default {
       // everyone else. Per-IP limits stop that; normal clicking never comes close.
       if (method === "POST") {
         if (!sameOrigin(request)) return json({ error: "Forbidden" }, 403);
+        // The dashboard only ever sends small JSON bodies. Anything else is refused before it's parsed.
+        if (!(request.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "Send JSON" }, 415);
+        if (Number(request.headers.get("content-length") ?? 0) > MAX_ACTION_BYTES) return json({ error: "Request too large" }, 413);
         const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
         const limiter = HEAVY_ACTIONS.has(pathname) ? env.HEAVY_LIMITER : env.ACTION_LIMITER;
         const { success } = await limiter.limit({ key });
@@ -57,14 +63,14 @@ export default {
       }
 
       if (method === "POST" && pathname === "/api/settings") {
-        const body = (await request.json().catch(() => null)) as { failureRate?: unknown } | null;
+        const body = (await readJson(request)) as { failureRate?: unknown } | null;
         if (typeof body?.failureRate !== "number") return json({ error: "failureRate must be a number" }, 400);
         await hub(env).setFailureRate(body.failureRate);
         return json({ ok: true });
       }
 
       if (method === "POST" && pathname === "/api/rules") {
-        const body = (await request.json().catch(() => null)) as { rules?: unknown } | null;
+        const body = (await readJson(request)) as { rules?: unknown } | null;
         // Rules come from the browser, so they're validated and cleaned on the server too.
         const rules = parseRules(body?.rules);
         if (!rules) return json({ error: "Rules must be a list of at most 12 rules" }, 400);

@@ -1,4 +1,4 @@
-import { hub, json } from "./http";
+import { hub, json, readJson } from "./http";
 import { toWebhook } from "./lib/github";
 import { signPayload } from "./lib/signature";
 import type { InboundEvent } from "./lib/types";
@@ -25,7 +25,7 @@ async function sendAsWebhook(request: Request, env: Env, event: InboundEvent, se
 
 /** POST /api/simulate { kind: "duplicate" | "bad-signature", replayId? } */
 export async function handleSimulate(request: Request, env: Env): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as { kind?: string; replayId?: string } | null;
+  const body = (await readJson(request)) as { kind?: string; replayId?: string } | null;
   const kind = body?.kind;
   if (kind !== "duplicate" && kind !== "bad-signature") return json({ error: "Unknown simulate kind" }, 400);
 
@@ -44,7 +44,7 @@ export async function handleSimulate(request: Request, env: Env): Promise<Respon
  * with guessed secrets, then 10 correctly signed replays of events Syncline already has.
  */
 export async function handleScenario(request: Request, env: Env): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as { kind?: string } | null;
+  const body = (await readJson(request)) as { kind?: string } | null;
 
   if (body?.kind === "outage" || body?.kind === "ratelimit") {
     const result = await hub(env).startScenario(body.kind);

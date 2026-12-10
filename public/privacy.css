@@ -1,0 +1,31 @@
+/* The privacy page is plain HTML outside the React app, so it carries a small copy of the app's look. */
+:root {
+  --bg: #e7e7e2;
+  --ink: #141617;
+  --ink-2: #4b5054;
+  --rule: #141617;
+  --accent: #b23f0e;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111213; --ink: #e7e5df; --ink-2: #a3a6a2; --rule: #e7e5df; --accent: #ff8a4c; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1rem/1.55 "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 68ch; padding: 32px 20px 56px; margin: 0 auto; }
+h1, h2 { margin: 0; line-height: 1.15; font-family: "Archivo", "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; letter-spacing: -0.015em; }
+h2 { font-size: 1.0625rem; font-weight: 650; margin-top: 24px; }
+section { border-top: 2px solid var(--rule); margin-top: 24px; padding-top: 2px; }
+p { margin: 8px 0 0; color: var(--ink-2); font-size: 0.9375rem; }
+a { color: var(--ink); text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--accent); }
+main > p:first-child { margin: 0 0 20px; }
+.back { font-size: 0.875rem; font-weight: 500; }
+.updated { margin-top: 28px; font-size: 0.8125rem; }

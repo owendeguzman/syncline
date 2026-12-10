@@ -3,7 +3,7 @@ import { nextState } from "../lib/delivery";
 import { WATCHED_REPOS } from "../lib/github";
 import { buildAttackReport, buildReplayReport } from "../lib/incident-report";
 import { createTask } from "../lib/mock-tasks-api";
-import { route, type Rule } from "../lib/rules";
+import { DEFAULT_RULES, route, type Rule } from "../lib/rules";
 import type { HubSnapshot, InboundEvent } from "../lib/types";
 import { EventStore } from "./event-store";
 import { fetchNewEvents, POLL_EVERY_MS } from "./github-poller";
@@ -21,6 +21,9 @@ const FIRST_POLL_LOOKBACK_MS = 2 * 60 * 60_000;
 /** Chaos scenarios: how long the fault lasts, and how many recent tasks are re-synced through it. */
 const FAULT_MS = 20_000;
 const REPLAY_EVENTS = 12;
+/** The default rules' own skip reasons stay; anything else came from a visitor's rule. */
+const DEFAULT_SKIP_REASONS = DEFAULT_RULES.flatMap((r) => (r.then.action === "skip" ? [r.then.reason] : []));
+const RESET_SKIP_REASON = "Skipped by a visitor's rule that has since been reset.";
 
 export type IngestResult = "accepted" | "duplicate" | "skipped";
 
@@ -121,6 +124,7 @@ export class SyncHub extends DurableObject<Env> {
 
   async resetRules(): Promise<void> {
     this.settings.resetRules();
+    this.events.replaceSkipReasons(DEFAULT_SKIP_REASONS, RESET_SKIP_REASON);
   }
 
   /** Clear the demo and start over with a fresh 2-hour look-back. The failure rate and rules are kept. */
@@ -274,7 +278,10 @@ export class SyncHub extends DurableObject<Env> {
     this.settings.lastViewedAt = now;
     if (wasWatched) return;
 
-    if (!this.incidents.open()) this.settings.restoreDemoDefaults();
+    if (!this.incidents.open()) {
+      this.settings.restoreDemoDefaults();
+      this.events.replaceSkipReasons(DEFAULT_SKIP_REASONS, RESET_SKIP_REASON);
+    }
     if ((this.settings.nextPollAt ?? 0) < now) this.settings.nextPollAt = now;
     await this.scheduleAlarm();
   }

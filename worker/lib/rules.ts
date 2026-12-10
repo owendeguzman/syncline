@@ -89,8 +89,17 @@ export function route(event: InboundEvent, rules: Rule[]): Routing {
 // ---------- Validation (rules arrive from the browser, so they're untrusted) ----------
 
 const MAX_RULES = 12;
+
+/**
+ * Rule text is shown to every visitor, so characters that can hide or reorder text are removed:
+ * C0/C1 control characters, zero-width and direction marks (U+200B-U+200F) and the bidi
+ * embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069).
+ */
+const UNSAFE_CHARS = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g;
+export const cleanText = (s: string, max: number) => s.replace(UNSAFE_CHARS, "").trim().slice(0, max);
+
 const words = (v: unknown, max = 10) =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 60)).filter(Boolean).slice(0, max) : [];
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => cleanText(x, 60)).filter(Boolean).slice(0, max) : [];
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 
 export function parseRules(input: unknown): Rule[] | null {
@@ -101,7 +110,9 @@ export function parseRules(input: unknown): Rule[] | null {
     const r = raw as Record<string, unknown>;
     const when = (r.when ?? {}) as Record<string, unknown>;
     const then = (r.then ?? {}) as Record<string, unknown>;
-    const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 60) : `Rule ${i + 1}`;
+    const cleanName = typeof r.name === "string" ? cleanText(r.name, 60) : "";
+    const cleanReason = typeof then.reason === "string" ? cleanText(then.reason, 120) : "";
+    const name = cleanName || `Rule ${i + 1}`;
     rules.push({
       id: typeof r.id === "string" && /^[\w-]{1,40}$/.test(r.id) ? r.id : `rule-${i + 1}`,
       name,
@@ -116,7 +127,7 @@ export function parseRules(input: unknown): Rule[] | null {
       },
       then:
         then.action === "skip"
-          ? { action: "skip", reason: typeof then.reason === "string" && then.reason.trim() ? then.reason.trim().slice(0, 120) : `Skipped by "${name}".` }
+          ? { action: "skip", reason: cleanReason || `Skipped by "${name}".` }
           : {
               action: "create",
               priority: pick(then.priority, ["high", "normal"] as const, "normal"),

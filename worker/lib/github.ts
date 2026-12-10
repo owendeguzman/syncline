@@ -17,6 +17,9 @@ export const WATCHED_REPOS = [
 ];
 
 const MAX_TITLE = 300;
+/** Every stored event id: "gh_" and GitHub's numeric id. Webhooks, polls and the demo buttons all use this form. */
+export const EVENT_ID = /^gh_\d{1,20}$/;
+
 const clean = (s: unknown, max = 200) => (typeof s === "string" ? s.slice(0, max) : "");
 
 /** Only ever store links that point at github.com, whatever the payload says. */

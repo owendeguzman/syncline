@@ -6,6 +6,20 @@ import { hub, json } from "./http";
 const MAX_BODY_BYTES = 200_000;
 
 /**
+ * The public entry point for POST /api/webhooks/github: a per-IP limit first, then handleWebhook.
+ *
+ * Why a limit on a signed route: a forged request is refused, but the refusal is still counted in the
+ * shared Durable Object. Over the limit, the answer is a 429 that touches no storage at all. GitHub's
+ * own deliveries come from a handful of GitHub addresses, so the limit is set well above what 12 busy
+ * repos send in a minute.
+ */
+export async function handleIncomingWebhook(request: Request, env: Env): Promise<Response> {
+  const { success } = await env.WEBHOOK_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  if (!success) return json({ error: "Too many requests" }, 429);
+  return handleWebhook(request, env);
+}
+
+/**
  * POST /api/webhooks/github accepts real GitHub `issues` and `pull_request` webhooks.
  * Point a repo's webhook here with content type application/json and the same secret.
  *

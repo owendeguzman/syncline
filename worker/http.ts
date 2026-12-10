@@ -1,7 +1,10 @@
 import type { SyncHub } from "./hub/SyncHub";
 
 export const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
 
 /**
  * The single pipeline. Why one named object ("main"): the whole demo shares one pipeline, so every request

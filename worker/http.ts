@@ -13,3 +13,18 @@ export const json = (body: unknown, status = 200) =>
 export function hub(env: Env): DurableObjectStub<SyncHub> {
   return env.HUB.get(env.HUB.idFromName("main"));
 }
+
+/**
+ * Reads a JSON body, but gives up past maxBytes. The Content-Length check in the router is a fast
+ * path; a chunked body has no length, so the cap is enforced here on the text itself too.
+ * Returns null for anything too large or not valid JSON; each route already answers null with a 400.
+ */
+export async function readJson(request: Request, maxBytes = 16 * 1024): Promise<unknown> {
+  const text = await request.text().catch(() => "");
+  if (text.length > maxBytes) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
